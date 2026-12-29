@@ -178,6 +178,12 @@
     rate: readNumber($(".l-rate", row).value) || 0
   }));
 
+  // The total typed so far. While it is zero, it follows the units chosen on the lines.
+  const draftQuantity = (form) => {
+    const items = draftItems(form);
+    return quantity(Store.tally(items), Store.tally(items.map((i) => ({ ...i, pieces: 1 }))));
+  };
+
   /* ---------- New clients and products ---------- */
 
   // Fills the product suggestions: the catalog.
@@ -390,7 +396,7 @@
         return `<dl>
           ${bill ? "" : `<div><dt>Advance received</dt><dd>${money(received)}</dd></div>`}
           ${total ? `<div><dt>Bill amount</dt><dd>${money(total)}</dd></div>` : ""}
-          ${bill ? `<div><dt>On this bill</dt><dd>${quantity(Store.tally(draftItems(form)))}</dd></div>` : ""}
+          ${bill ? `<div><dt>On this bill</dt><dd>${draftQuantity(form)}</dd></div>` : ""}
         </dl>${!known && match ? `<p class="hint">${esc(match.name)} is already a client. This will be added to their account.</p>` : ""}`;
       },
       save(form) {
@@ -575,7 +581,7 @@
           const owner = Store.client(twin.clientId);
           warnings.push(`Chalan ${twin.chalanNo} is already used${owner ? ` for ${owner.name}` : ""} on ${date(twin.date)}.`);
         }
-        return `${onABill ? `<dl><div><dt>On this chalan</dt><dd>${quantity(Store.tally(items))}</dd></div></dl>` : `<dl>
+        return `${onABill ? `<dl><div><dt>On this chalan</dt><dd>${quantity(Store.tally(items), chosen ? chosen.count.ordered : undefined)}</dd></div></dl>` : `<dl>
           <div><dt>Advance left before</dt><dd>${current(form) ? money(before) : "–"}</dd></div>
           <div><dt>This chalan</dt><dd>${money(total)}</dd></div>
           <div><dt>Advance left after</dt><dd class="${after < 0 && current(form) ? "bad" : ""}">${current(form) ? money(after) : "–"}</dd></div>
@@ -614,7 +620,7 @@
         ${field("note", "Note", old.note, { wide: true })}`,
       onRemove: { type: "bills", id },
       removeText: `Delete bill ${old.billNo}? Its payments and chalans must be deleted first.`,
-      live: (form) => `<dl><div><dt>On this bill</dt><dd>${quantity(Store.tally(draftItems(form)))}</dd></div></dl>`,
+      live: (form) => `<dl><div><dt>On this bill</dt><dd>${draftQuantity(form)}</dd></div></dl>`,
       save: (form) => ({
         records: { bills: [{
           id, clientId, billNo: text(form, "billNo", "Bill no"), date: text(form, "date", "Bill date"),

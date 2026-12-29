@@ -52,7 +52,7 @@
         ? `<i class="${style}" style="width:${(amount / scale) * 100}%" title="${tip}"></i>` : "";
       return part(inside, "") + part(value - inside, "beyond");
     }).join("");
-    const label = bill ? `${quantity(account.count.done)} delivered from a bill of ${quantity(account.count.ordered)}`
+    const label = bill ? `${quantity(account.count.done, account.count.ordered)} delivered from a bill of ${quantity(account.count.ordered)}`
       : `${money(taken)} delivered from an advance of ${money(whole)}`;
     return `<div class="advance-bar" role="img" aria-label="${esc(label)}">${parts}</div>`;
   }
@@ -90,7 +90,7 @@
           <td class="last" data-label="Last delivery">${c.lastDelivery ? date(c.lastDelivery) : "–"}</td>
           <td class="n" data-label="Advance">${money(c.paid)}</td>
           <td class="n" data-label="Delivered">${both(money(c.delivered), progress(c.count))}</td>
-          <td class="n key">${both(money(c.due), quantity(c.count.left))}
+          <td class="n key">${both(money(c.due), quantity(c.count.left, c.count.ordered))}
             ${c.unrated ? `<small class="wait">${plural(c.unrated, "chalan")} without rate</small>` : ""}
             ${c.toPay ? `<small class="bad">${money(c.toPay)} still to pay</small>` : ""}
             ${c.piecesOver ? `<small class="bad">${quantity(c.count.over)} over bill</small>` : ""}</td>
@@ -103,6 +103,7 @@
     const total = (pick) => Store.sum(Store.clients, pick);
     const waiting = withAccount().filter(FILTERS.due[1]).length;
     const toPay = total((c) => c.toPay);
+    const onBills = Store.addCounts(Store.clients.map((c) => c.count));
     const unrated = total((c) => c.unrated);
     return `
       <div class="title-row">
@@ -112,7 +113,7 @@
       </div>
       <dl class="figures">
         <div class="lead"><dt>Open advance left</dt><dd>${money(total((c) => c.due))}</dd></div>
-        <div><dt>Left on bills</dt><dd>${quantity(Store.addCounts(Store.clients.map((c) => c.count)).left)}</dd></div>
+        <div><dt>Left on bills</dt><dd>${quantity(onBills.left, onBills.ordered)}</dd></div>
         <div><dt>Chalans without a rate</dt><dd class="${unrated ? "wait" : ""}">${num(unrated)}</dd></div>
         <div><dt>Clients still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
       </dl>
@@ -413,7 +414,7 @@
     const figure = (label, value, style = "") => `<div><dt>${label}</dt><dd class="${style}">${value}</dd></div>`;
     const figures = bill
       ? figure("Total advance", money(account.paid)) + figure("Ordered", quantity(account.count.ordered)) +
-        figure("Delivered", quantity(account.count.done)) + figure("Left", quantity(account.count.left)) +
+        figure("Delivered", quantity(account.count.done, account.count.ordered)) + figure("Left", quantity(account.count.left, account.count.ordered)) +
         (account.piecesOver ? figure("Over the bill", quantity(account.count.over), "bad") : "") +
         (bill.total ? figure("Bill amount", money(bill.total)) + figure("Still to pay", money(account.toPay), account.toPay ? "bad" : "") : "")
       : figure("Total advance", money(account.paid)) + figure("Delivered", money(account.delivered)) +
@@ -455,7 +456,7 @@
       <p class="print-only">Vanu Electric. Client account printed on ${date(today())}.</p>
       ${client.accounts.length > 1 ? `<dl class="figures three">
         <div class="lead"><dt>Open advance left</dt><dd>${money(client.due)}</dd></div>
-        <div><dt>Left on bills</dt><dd>${quantity(client.count.left)}</dd></div>
+        <div><dt>Left on bills</dt><dd>${quantity(client.count.left, client.count.ordered)}</dd></div>
         <div><dt>Advance received</dt><dd>${money(client.paid)}</dd></div></dl>` : ""}
       ${client.accounts.map(accountView).join("")}
       ${closedDeals(client)}`;

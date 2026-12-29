@@ -35,10 +35,14 @@
 
   const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 
-  // "12 pieces + 4 cartons" from Store.tally()
-  const quantity = ({ pieces, cartons }) => [
-    pieces || !cartons ? plural(pieces, "piece") : "", cartons ? plural(cartons, "carton") : ""
-  ].filter(Boolean).join(" + ");
+  // "12 pieces + 4 cartons" from Store.tally(). When the count is zero, the units come from
+  // "like", for example what was ordered, so a bill in cartons says "0 cartons".
+  const quantity = (count, like = count) => {
+    const units = count.pieces || count.cartons ? count : like;
+    return [
+      units.pieces || !units.cartons ? plural(count.pieces, "piece") : "", units.cartons ? plural(count.cartons, "carton") : ""
+    ].filter(Boolean).join(" + ");
+  };
 
   // One product line: "0 cartons" keeps its own unit even when nothing is left.
   const itemQuantity = (item, n = item.pieces) => plural(n, item.unit === "Cartons" ? "carton" : "piece");
