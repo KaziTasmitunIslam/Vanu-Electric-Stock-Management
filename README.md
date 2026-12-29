@@ -50,8 +50,12 @@ password and no client data in it. Never write the password in any of these file
 | A client pays and will choose products later | **New advance > Open advance** |
 | A client pays for fixed products | **New advance > Against a bill**, then enter the bill no, date and products |
 | A client pays more money | Open the client, then **Add payment** |
-| Goods go out | **Add chalan**. It shows the advance left before and after |
+| Goods go out | **Add chalan**. On an open advance you can leave the rate empty |
+| The rate is decided later | Open the client and press **Set rate** on that chalan |
 | Something was typed wrong | Open the client and press **Edit** on that line |
+
+An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces.
+A chalan without a rate is not taken from the advance until you set it. In the Google Sheet it shows as rate 0.
 
 A chalan can go over the advance or the bill. The website warns you but still lets you save it.
 

@@ -43,12 +43,13 @@
   const line = (item = {}) => `<div class="line" role="group" aria-label="Product line">
       <input class="l-product" aria-label="Product" list="product-list" autocomplete="off" placeholder="Product" value="${esc(item.product || "")}">
       <input class="l-pieces" aria-label="Pieces" inputmode="decimal" autocomplete="off" placeholder="Pieces" value="${esc(item.pieces ?? "")}">
-      <input class="l-rate" aria-label="Rate per piece" inputmode="decimal" autocomplete="off" placeholder="Rate" value="${esc(item.rate ?? "")}">
+      <input class="l-rate" aria-label="Rate per piece" inputmode="decimal" autocomplete="off" placeholder="Later" value="${esc(item.rate || "")}">
       <output class="l-amount">–</output>
       <button type="button" class="icon-btn" data-line="remove" aria-label="Remove this product">×</button>
     </div>`;
 
-  const lines = (items) => `<fieldset class="lines wide">
+  // Bills have no rates or amounts, only products and pieces.
+  const lines = (items, priced) => `<fieldset class="lines wide ${priced ? "" : "unpriced"}">
       <legend>Products</legend>
       <div class="line line-head" aria-hidden="true"><span>Product</span><span>Pieces</span><span>Rate</span><span>Amount</span><span></span></div>
       <div class="line-rows">${(items.length ? items : [{}]).map(line).join("")}</div>
@@ -96,6 +97,7 @@
   }
 
   function readItems(form) {
+    const priced = !$(".lines", form).classList.contains("unpriced");
     const items = [];
     for (const row of $$(".line-rows .line", form)) {
       const [product, pieces, rate] = $$("input", row);
@@ -103,8 +105,7 @@
       if (!product.value.trim()) throw new Problem("Enter the product name.", product);
       const count = amount(pieces, "Pieces");
       if (count <= 0) throw new Problem(`Enter the pieces for ${product.value.trim()}.`, pieces);
-      if (!rate.value.trim()) throw new Problem(`Enter the rate for ${product.value.trim()}.`, rate);
-      items.push({ product: product.value.trim(), pieces: count, rate: amount(rate, "Rate") });
+      items.push({ product: product.value.trim(), pieces: count, rate: priced ? amount(rate, "Rate") : 0 });
     }
     if (!items.length) throw new Problem("Add at least one product.", $(".l-product", form));
     return items;
@@ -227,22 +228,6 @@
     if (first) first.focus();
   }
 
-  // Suggests a rate when a product is chosen, without replacing one that was typed.
-  function suggestRates(form, context) {
-    form.addEventListener("change", (event) => {
-      if (!event.target.classList.contains("l-product")) return;
-      const rate = $(".l-rate", event.target.closest(".line"));
-      if (rate.value && !rate.dataset.suggested) return;
-      const { client, account } = context();
-      const found = Store.rateFor(event.target.value, client, account);
-      rate.value = found ?? "";
-      rate.dataset.suggested = found === null ? "" : "yes";
-      form.dispatchEvent(new Event("input"));
-    });
-    form.addEventListener("input", (event) => {
-      if (event.target.classList && event.target.classList.contains("l-rate")) event.target.dataset.suggested = "";
-    });
-  }
 
   function requireClient(form) {
     const name = text(form, "client", "Client");
@@ -271,19 +256,16 @@
           <label><input type="radio" name="kind" value="open" checked>
             <span><b>Open advance</b>They choose the products later</span></label>
           <label><input type="radio" name="kind" value="bill">
-            <span><b>Against a bill</b>Products and amounts are fixed now</span></label>
+            <span><b>Against a bill</b>Products and pieces are fixed now</span></label>
         </fieldset>
         <div class="bill-part wide">
           <div class="pair">${field("billNo", "Bill no", "", { required: true })}
           ${field("billDate", "Bill date", today(), { type: "date", required: true })}</div>
-          ${lines([])}
+          ${lines([], false)}
         </div>
         ${field("date", "Date received", today(), { type: "date", required: true })}
         <div class="pair">${amounts()}</div>
         ${field("note", "Note", "", { wide: true })}`,
-      setup(form) {
-        suggestRates(form, () => ({ client: known || Store.clientByName(form.elements.client.value) }));
-      },
       live(form) {
         const bill = type(form) === "bill";
         $(".bill-part", form).hidden = !bill;
@@ -291,11 +273,9 @@
         const extra = $("[data-new-client]", form);
         if (extra) extra.hidden = Boolean(match);
         const received = (readNumber(form.elements.cash.value) || 0) + (readNumber(form.elements.card.value) || 0);
-        const total = Store.amountOf({ items: draftItems(form) });
         return `<dl>
-          ${bill ? `<div><dt>Bill total</dt><dd>${money(total)}</dd></div>` : ""}
           <div><dt>Advance received</dt><dd>${money(Store.round(received))}</dd></div>
-          ${bill && total > received ? `<div><dt>Unpaid on this bill</dt><dd>${money(Store.round(total - received))}</dd></div>` : ""}
+          ${bill ? `<div><dt>Pieces on this bill</dt><dd>${num(Store.piecesOf({ items: draftItems(form) }))}</dd></div>` : ""}
         </dl>${!known && match ? `<p class="hint">${esc(match.name)} is already a client. This will be added to their account.</p>` : ""}`;
       },
       save(form) {
@@ -377,12 +357,11 @@
         <div class="wide" data-account>${accountField(fixed, old ? old.billId : billId || (fixed ? pick(fixed) : ""))}</div>
         ${field("chalanNo", "Chalan no", old ? old.chalanNo : "", { required: true })}
         ${field("date", "Delivery date", old ? old.date : today(), { type: "date", required: true })}
-        ${lines(old ? old.items : [])}
+        ${lines(old ? old.items : [], true)}
         ${field("note", "Note", old ? old.note : "", { wide: true })}`,
       onRemove: old && { type: "chalans", id },
-      removeText: old && `Delete chalan ${old.chalanNo} of ${money(Store.amountOf(old))}?`,
+      removeText: old && `Delete chalan ${old.chalanNo} of ${date(old.date)}?`,
       setup(form, refresh) {
-        suggestRates(form, () => ({ client: current(form), account: account(form) }));
         if (!fixed) {
           let shown = null;
           form.elements.client.addEventListener("input", () => {
@@ -394,22 +373,25 @@
         }
         $("[data-line=fill]", form).addEventListener("click", () => {
           const left = account(form).items.filter((i) => i.left > 0);
-          $(".line-rows", form).innerHTML = left.map((i) => line({ product: i.product, pieces: i.left, rate: i.rate })).join("");
+          $(".line-rows", form).innerHTML = left.map((i) => line({ product: i.product, pieces: i.left })).join("");
           dirty = true;
           refresh();
         });
       },
       live(form) {
         const chosen = account(form);
+        const onABill = Boolean(form.elements.billId.value);
+        $(".lines", form).classList.toggle("unpriced", onABill);
         const items = draftItems(form);
         const total = Store.amountOf({ items });
+        const unrated = items.filter((i) => (i.product || i.pieces) && !i.rate).length;
         const sameAccount = old && chosen && old.billId === chosen.id;
         const before = Store.round((chosen ? chosen.balance : 0) + (sameAccount ? Store.amountOf(old) : 0));
         const after = Store.round(before - total);
         $("[data-line=fill]", form).hidden = !(chosen && chosen.items.some((i) => i.left > 0));
 
         const warnings = [];
-        if (current(form) && total > 0 && after < 0) warnings.push(`This is ${money(-after)} more than the advance left.`);
+        if (!onABill && current(form) && total > 0 && after < 0) warnings.push(`This is ${money(-after)} more than the advance left.`);
         if (chosen && chosen.bill) {
           const typed = new Map();
           items.filter((i) => i.product).forEach((i) => {
@@ -430,11 +412,11 @@
           const owner = Store.client(twin.clientId);
           warnings.push(`Chalan ${twin.chalanNo} is already used${owner ? ` for ${owner.name}` : ""} on ${date(twin.date)}.`);
         }
-        return `<dl>
+        return `${onABill ? `<dl><div><dt>Pieces on this chalan</dt><dd>${num(Store.piecesOf({ items }))}</dd></div></dl>` : `<dl>
           <div><dt>Advance left before</dt><dd>${current(form) ? money(before) : "–"}</dd></div>
           <div><dt>This chalan</dt><dd>${money(total)}</dd></div>
           <div><dt>Advance left after</dt><dd class="${after < 0 && current(form) ? "bad" : ""}">${current(form) ? money(after) : "–"}</dd></div>
-        </dl>${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+        </dl>${unrated ? `<p class="hint">You can save without a rate and set it later. Until then that product is not taken from the advance.</p>` : ""}`}${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
       },
       save(form) {
         const client = fixed || requireClient(form);
@@ -460,11 +442,11 @@
       submit: "Save bill",
       body: `${field("billNo", "Bill no", old.billNo, { required: true })}
         ${field("date", "Bill date", old.date, { type: "date", required: true })}
-        ${lines(old.items)}
+        ${lines(old.items, false)}
         ${field("note", "Note", old.note, { wide: true })}`,
       onRemove: { type: "bills", id },
       removeText: `Delete bill ${old.billNo}? Its payments and chalans must be deleted first.`,
-      live: (form) => `<dl><div><dt>Bill total</dt><dd>${money(Store.amountOf({ items: draftItems(form) }))}</dd></div></dl>`,
+      live: (form) => `<dl><div><dt>Pieces on this bill</dt><dd>${num(Store.piecesOf({ items: draftItems(form) }))}</dd></div></dl>`,
       save: (form) => ({
         records: { bills: [{
           id, clientId, billNo: text(form, "billNo", "Bill no"), date: text(form, "date", "Bill date"),

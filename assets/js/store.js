@@ -68,18 +68,23 @@
   /* ---------- Balances ---------- */
 
   const amountOf = (record) => sum(record.items, (i) => round(i.pieces * i.rate));
+  const piecesOf = (record) => sum(record.items, (i) => i.pieces);
+  // A rate of zero means "not set yet".
+  const unratedOf = (record) => record.items.filter((i) => !i.rate).length;
   const paidOf = (payment) => round(payment.cash + payment.card);
   const byDate = (a, b) => a.date.localeCompare(b.date);
   const byNumber = (a, b) => a.chalanNo.localeCompare(b.chalanNo, undefined, { numeric: true });
 
   // One account is either a client's open advance (bill = null) or one bill.
+  // An open advance is counted in money. A bill has no rates, so it is counted in pieces.
   function buildAccount(bill, payments, chalans) {
     payments = [...payments].sort(byDate);
     chalans = [...chalans].sort((a, b) => byDate(a, b) || byNumber(a, b));
 
     const paid = sum(payments, paidOf);
-    const delivered = sum(chalans, amountOf);
-    const balance = round(paid - delivered);
+    const delivered = bill ? 0 : sum(chalans, amountOf);
+    const balance = bill ? 0 : round(paid - delivered);
+    const unrated = bill ? 0 : chalans.filter(unratedOf).length;
 
     // Advances add, chalans subtract. On the same day the advance comes first.
     let running = 0;
@@ -99,14 +104,18 @@
       return { ...item, done, left: Math.max(0, round(item.pieces - done)) };
     }) : [];
     const piecesLeft = sum(items, (i) => i.left);
+    const pieces = sum(items, (i) => i.pieces);
+    const piecesDone = bill ? sum(chalans, piecesOf) : 0;
+    // Pieces beyond the bill, including products that are not on it.
+    const piecesOver = bill ? round(piecesDone - (pieces - piecesLeft)) : 0;
 
     return {
       id: bill ? bill.id : "",
-      bill, payments, chalans, ledger, items, piecesLeft, paid, delivered, balance,
-      billTotal: bill ? amountOf(bill) : 0,
+      bill, payments, chalans, ledger, items, pieces, piecesDone, piecesLeft, piecesOver,
+      paid, delivered, balance, unrated,
       due: Math.max(0, balance),
       over: Math.max(0, -balance),
-      open: balance > 0 || piecesLeft > 0
+      open: balance > 0 || piecesLeft > 0 || unrated > 0
     };
   }
 
@@ -136,6 +145,11 @@
         delivered: sum(accounts, (a) => a.delivered),
         due: sum(accounts, (a) => a.due),
         over: sum(accounts, (a) => a.over),
+        unrated: sum(accounts, (a) => a.unrated),
+        pieces: sum(accounts, (a) => a.pieces),
+        piecesDone: sum(accounts, (a) => a.piecesDone),
+        piecesLeft: sum(accounts, (a) => a.piecesLeft),
+        piecesOver: sum(accounts, (a) => a.piecesOver),
         open: accounts.some((a) => a.open),
         lastDelivery: dates[dates.length - 1] || "",
         entries: payments.length + chalans.length + bills.length
@@ -149,7 +163,7 @@
     demo: !API_URL,
     data: EMPTY,
     clients: [],
-    round, sum, key, newId, amountOf, paidOf,
+    round, sum, key, newId, amountOf, piecesOf, unratedOf, paidOf,
 
     signedIn: () => !API_URL || Boolean(localStorage.getItem(TOKEN_KEY)),
     async login(password) {
@@ -178,16 +192,6 @@
         for (const item of record.items) if (!names.has(key(item.product))) names.set(key(item.product), item.product);
       }
       return [...names.values()].sort((a, b) => a.localeCompare(b));
-    },
-
-    // The bill's rate, else the last rate this client paid, else the last rate anyone paid.
-    rateFor(product, client, account) {
-      const same = (i) => key(i.product) === key(product);
-      const onBill = account && account.items.find(same);
-      if (onBill) return onBill.rate;
-      const recent = [...Store.data.chalans].filter((c) => c.items.some(same)).sort((a, b) => byDate(b, a));
-      const chosen = recent.find((c) => client && c.clientId === client.id) || recent[0];
-      return chosen ? chosen.items.find(same).rate : null;
     }
   };
 

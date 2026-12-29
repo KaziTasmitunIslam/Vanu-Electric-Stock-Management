@@ -1,7 +1,7 @@
 // Sample data for demo mode only. It is never sent to Google Sheets.
 window.VANU_DEMO = function () {
   "use strict";
-  const item = (product, pieces, rate) => ({ product, pieces, rate });
+  const item = (product, pieces, rate = 0) => ({ product, pieces, rate });
   const pay = (id, clientId, billId, date, cash, card, note = "") => ({ id, clientId, billId, date, cash, card, note });
   const chalan = (id, clientId, billId, chalanNo, date, ...items) =>
     ({ id, clientId, billId, chalanNo, date, note: "", items });
@@ -15,10 +15,10 @@ window.VANU_DEMO = function () {
     ],
     bills: [
       { id: "demo-b1", clientId: "demo-c2", billNo: "1042", date: "2026-11-18", note: "", items: [
-        item("Ceiling fan 56 inch", 60, 2850), item("Water pump motor 1 HP", 8, 7400), item("Wire 1.5 rm coil", 25, 2150)
+        item("Ceiling fan 56 inch", 60), item("Water pump motor 1 HP", 8), item("Wire 1.5 rm coil", 25)
       ] },
       { id: "demo-b2", clientId: "demo-c4", billNo: "1037", date: "2026-11-05", note: "", items: [
-        item("Exhaust fan 10 inch", 30, 1450)
+        item("Exhaust fan 10 inch", 30)
       ] }
     ],
     payments: [
@@ -32,10 +32,11 @@ window.VANU_DEMO = function () {
       chalan("demo-d1", "demo-c1", "", "2301", "2026-11-14", item("Ceiling fan 56 inch", 20, 2850), item("Wire 1.5 rm coil", 10, 2150)),
       chalan("demo-d2", "demo-c1", "", "2318", "2026-11-27", item("Table fan 16 inch", 25, 2300)),
       chalan("demo-d3", "demo-c1", "", "2344", "2026-12-15", item("Water pump motor 1 HP", 6, 7400)),
-      chalan("demo-d4", "demo-c2", "demo-b1", "2309", "2026-11-22", item("Ceiling fan 56 inch", 25, 2850), item("Wire 1.5 rm coil", 10, 2150)),
-      chalan("demo-d5", "demo-c2", "demo-b1", "2337", "2026-12-09", item("Ceiling fan 56 inch", 15, 2850), item("Water pump motor 1 HP", 4, 7400)),
+      chalan("demo-d4", "demo-c2", "demo-b1", "2309", "2026-11-22", item("Ceiling fan 56 inch", 25), item("Wire 1.5 rm coil", 10)),
+      chalan("demo-d5", "demo-c2", "demo-b1", "2337", "2026-12-09", item("Ceiling fan 56 inch", 15), item("Water pump motor 1 HP", 4)),
+      chalan("demo-d8", "demo-c1", "", "2352", "2026-12-24", item("Exhaust fan 10 inch", 12)),
       chalan("demo-d6", "demo-c3", "", "2329", "2026-12-04", item("Table fan 16 inch", 28, 2300)),
-      chalan("demo-d7", "demo-c4", "demo-b2", "2305", "2026-11-19", item("Exhaust fan 10 inch", 30, 1450))
+      chalan("demo-d7", "demo-c4", "demo-b2", "2305", "2026-11-19", item("Exhaust fan 10 inch", 30))
     ]
   };
 };

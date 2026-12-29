@@ -12,8 +12,9 @@
 
   const FILTERS = {
     due: ["To deliver", (c) => c.open],
-    over: ["Over advance", (c) => c.over > 0],
-    done: ["Complete", (c) => !c.open && !c.over],
+    rates: ["Rate not set", (c) => c.unrated > 0],
+    over: ["Over delivered", (c) => c.over > 0 || c.piecesOver > 0],
+    done: ["Complete", (c) => !c.open && !c.over && !c.piecesOver],
     all: ["All clients", () => true]
   };
 
@@ -21,22 +22,26 @@
     `<button type="button" class="btn ${style}" data-act="${act}" ${Object.entries(data)
       .map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${label}</button>`;
 
-  /* ---------- The advance bar: each chalan takes its share of the advance ---------- */
+  /* ---------- The delivery bar: each chalan takes its share of the advance or the bill ---------- */
 
-  function advanceBar(account) {
-    const scale = Math.max(account.paid, account.delivered);
+  function deliveryBar(account) {
+    const { bill } = account;
+    const show = bill ? (n) => plural(n, "piece") : money;
+    const whole = bill ? account.pieces : account.paid;
+    const taken = bill ? account.piecesDone : account.delivered;
+    const scale = Math.max(whole, taken);
     if (!scale) return "";
     let used = 0;
     const parts = account.chalans.map((c) => {
-      const value = Store.amountOf(c);
-      const inside = Math.max(0, Math.min(value, account.paid - used));
+      const value = bill ? Store.piecesOf(c) : Store.amountOf(c);
+      const inside = Math.max(0, Math.min(value, whole - used));
       used += value;
-      const tip = esc(`Chalan ${c.chalanNo}, ${date(c.date)}: ${money(value)}`);
+      const tip = esc(`Chalan ${c.chalanNo}, ${date(c.date)}: ${show(value)}`);
       const part = (amount, style) => amount > 0
         ? `<i class="${style}" style="width:${(amount / scale) * 100}%" title="${tip}"></i>` : "";
       return part(inside, "") + part(value - inside, "beyond");
     }).join("");
-    const label = `${money(account.delivered)} delivered from an advance of ${money(account.paid)}`;
+    const label = `${show(taken)} delivered from ${bill ? "a bill" : "an advance"} of ${show(whole)}`;
     return `<div class="advance-bar" role="img" aria-label="${esc(label)}">${parts}</div>`;
   }
 
@@ -59,18 +64,22 @@
     return `<table class="clients">
       <thead><tr><th>Client</th><th>Last delivery</th><th class="n">Advance</th><th class="n">Delivered</th>
         <th class="n">Still to deliver</th><th><span class="sr">Action</span></th></tr></thead>
-      <tbody>${found.sort((a, b) => b.due - a.due).map((c) => {
+      <tbody>${found.sort((a, b) => b.due - a.due || b.piecesLeft - a.piecesLeft).map((c) => {
         const bills = c.accounts.filter((a) => a.bill).map((a) => a.bill.billNo);
         const kinds = [c.accounts.some((a) => !a.bill) ? "Open advance" : "", bills.length ? `Bill ${bills.join(", ")}` : ""];
-        const share = c.paid ? Math.min(100, (c.delivered / c.paid) * 100) : 0;
+        // Open advances are counted in money, bills in pieces. A client can have both.
+        const open = c.accounts.some((a) => !a.bill);
+        const both = (inMoney, inPieces) => [open ? inMoney : "", bills.length ? inPieces : ""].filter(Boolean).join("<br>");
         return `<tr>
           <td class="who"><a href="#/due-delivery/${esc(c.id)}">${esc(c.name)}</a>
             <small>${esc(kinds.filter(Boolean).join(" · "))}</small></td>
           <td class="last" data-label="Last delivery">${c.lastDelivery ? date(c.lastDelivery) : "–"}</td>
           <td class="n" data-label="Advance">${money(c.paid)}</td>
-          <td class="n" data-label="Delivered">${money(c.delivered)}
-            <span class="mini" aria-hidden="true"><i style="width:${share}%"></i></span></td>
-          <td class="n key">${money(c.due)}${c.over ? `<small class="bad">${money(c.over)} over advance</small>` : ""}</td>
+          <td class="n" data-label="Delivered">${both(money(c.delivered), `${num(c.piecesDone)} of ${plural(c.pieces, "piece")}`)}</td>
+          <td class="n key">${both(money(c.due), plural(c.piecesLeft, "piece"))}
+            ${c.unrated ? `<small class="wait">${plural(c.unrated, "chalan")} without rate</small>` : ""}
+            ${c.over ? `<small class="bad">${money(c.over)} over advance</small>` : ""}
+            ${c.piecesOver ? `<small class="bad">${plural(c.piecesOver, "piece")} over bill</small>` : ""}</td>
           <td class="act">${button("Add chalan", "chalan", { client: c.id }, "small")}</td>
         </tr>`;
       }).join("")}</tbody></table>`;
@@ -80,6 +89,7 @@
     const total = (pick) => Store.sum(Store.clients, pick);
     const waiting = Store.clients.filter(FILTERS.due[1]).length;
     const over = total((c) => c.over);
+    const unrated = total((c) => c.unrated);
     return `
       <div class="title-row">
         <div><h1>Due delivery</h1>
@@ -87,9 +97,9 @@
         <div class="actions">${button("Add chalan", "chalan")}${button("New advance", "advance", {}, "primary")}</div>
       </div>
       <dl class="figures">
-        <div class="lead"><dt>Still to deliver</dt><dd>${money(total((c) => c.due))}</dd></div>
-        <div><dt>Advance received</dt><dd>${money(total((c) => c.paid))}</dd></div>
-        <div><dt>Delivered</dt><dd>${money(total((c) => c.delivered))}</dd></div>
+        <div class="lead"><dt>Open advance left</dt><dd>${money(total((c) => c.due))}</dd></div>
+        <div><dt>Pieces left on bills</dt><dd>${num(total((c) => c.piecesLeft))}</dd></div>
+        <div><dt>Chalans without a rate</dt><dd class="${unrated ? "wait" : ""}">${num(unrated)}</dd></div>
         <div><dt>Delivered over advance</dt><dd class="${over ? "bad" : ""}">${money(over)}</dd></div>
       </dl>
       <section class="panel">
@@ -108,45 +118,57 @@
 
   function ledger(account) {
     if (!account.ledger.length) return `<p class="empty">No payments or deliveries yet.</p>`;
+    const { bill } = account;
     const rows = account.ledger.map(({ payment, chalan, balance }) => {
-      const left = `<td class="n key ${balance < 0 ? "bad" : ""}">${money(balance)}</td>`;
+      const left = bill ? "" : `<td class="n key ${balance < 0 ? "bad" : ""}">${money(balance)}</td>`;
       const note = (text) => (text ? `<small>${esc(text)}</small>` : "");
       if (payment) {
         const how = [payment.cash ? `cash ${money(payment.cash)}` : "", payment.card ? `card ${money(payment.card)}` : ""];
         return `<tbody class="in"><tr>
-          <td>${date(payment.date)}</td><td colspan="5">Advance received: ${how.filter(Boolean).join(" + ")}${note(payment.note)}</td>
-          <td class="n plus">+${money(Store.paidOf(payment))}</td>${left}
+          <td>${date(payment.date)}</td><td colspan="${bill ? 3 : 5}">Advance received: ${how.filter(Boolean).join(" + ")}${note(payment.note)}</td>
+          ${bill ? "" : `<td class="n plus">+${money(Store.paidOf(payment))}</td>${left}`}
           <td class="act">${button("Edit", "payment", { id: payment.id }, "link")}</td></tr></tbody>`;
       }
       return `<tbody>${chalan.items.map((item, i) => {
         const last = i === chalan.items.length - 1;
+        const total = Store.amountOf(chalan);
+        const prices = bill ? "" : `
+          <td class="n">${item.rate ? money(item.rate) : '<span class="wait">Not set</span>'}</td>
+          <td class="n">${item.rate ? money(Store.round(item.pieces * item.rate)) : "–"}</td>
+          ${last ? `<td class="n">${total ? `−${money(total)}` : "–"}</td>${left}` : "<td></td><td></td>"}`;
+        const edit = !bill && Store.unratedOf(chalan) ? "Set rate" : "Edit";
         return `<tr>
           <td>${i ? "" : date(chalan.date)}</td>
           <td>${i ? "" : esc(chalan.chalanNo)}</td>
           <td>${esc(item.product)}${last ? note(chalan.note) : ""}</td>
-          <td class="n">${num(item.pieces)}</td><td class="n">${money(item.rate)}</td>
-          <td class="n">${money(Store.round(item.pieces * item.rate))}</td>
-          ${last ? `<td class="n">−${money(Store.amountOf(chalan))}</td>${left}` : "<td></td><td></td>"}
-          <td class="act">${i ? "" : button("Edit", "chalan", { id: chalan.id }, "link")}</td></tr>`;
+          <td class="n">${num(item.pieces)}</td>${prices}
+          <td class="act">${i ? "" : button(edit, "chalan", { id: chalan.id }, "link")}</td></tr>`;
       }).join("")}</tbody>`;
     }).join("");
-    return `<div class="scroll" tabindex="0" role="region" aria-label="Payments and deliveries"><table class="ledger">
-      <thead><tr><th>Date</th><th>Chalan no</th><th>Product</th><th class="n">Pieces</th><th class="n">Rate</th>
-        <th class="n">Amount</th><th class="n">Total</th><th class="n">Advance left</th><th><span class="sr">Action</span></th></tr></thead>
+    return `<div class="scroll" tabindex="0" role="region" aria-label="Payments and deliveries"><table class="ledger ${bill ? "narrow" : ""}">
+      <thead><tr><th>Date</th><th>Chalan no</th><th>Product</th><th class="n">Pieces</th>
+        ${bill ? "" : `<th class="n">Rate</th><th class="n">Amount</th><th class="n">Total</th><th class="n">Advance left</th>`}<th><span class="sr">Action</span></th></tr></thead>
       ${rows}</table></div>`;
   }
 
   const billItems = (account) => `<h3>Products on this bill</h3>
     <div class="scroll" tabindex="0" role="region" aria-label="Products on this bill"><table class="bill-items">
-    <thead><tr><th>Product</th><th class="n">Rate</th><th class="n">Ordered</th><th class="n">Delivered</th><th class="n">Left</th></tr></thead>
-    <tbody>${account.items.map((i) => `<tr><td>${esc(i.product)}</td><td class="n">${money(i.rate)}</td>
+    <thead><tr><th>Product</th><th class="n">Ordered</th><th class="n">Delivered</th><th class="n">Left</th></tr></thead>
+    <tbody>${account.items.map((i) => `<tr><td>${esc(i.product)}</td>
       <td class="n">${num(i.pieces)}</td><td class="n">${num(i.done)}</td><td class="n key">${num(i.left)}</td></tr>`).join("")}</tbody>
     </table></div><h3>Payments and deliveries</h3>`;
 
   function accountView(account) {
     const { bill } = account;
-    const unpaid = bill ? Math.max(0, Store.round(account.billTotal - account.paid)) : 0;
-    const status = account.over ? ["over", "Over advance"] : account.open ? ["due", "To deliver"] : account.paid || bill ? ["done", "Complete"] : null;
+    const figure = (label, value, style = "") => `<div><dt>${label}</dt><dd class="${style}">${value}</dd></div>`;
+    const figures = bill
+      ? figure("Advance received", money(account.paid)) + figure("Pieces ordered", num(account.pieces)) +
+        figure("Pieces delivered", num(account.piecesDone)) + figure("Pieces left", num(account.piecesLeft)) +
+        (account.piecesOver ? figure("Over the bill", num(account.piecesOver), "bad") : "")
+      : figure("Advance", money(account.paid)) + figure("Delivered", money(account.delivered)) +
+        (account.over ? figure("Over advance", money(account.over), "bad") : figure("Still to deliver", money(account.due))) +
+        (account.unrated ? figure("Chalans without a rate", num(account.unrated), "wait") : "");
+    const status = account.over ? ["over", "Over advance"] : account.piecesOver ? ["over", "Over bill"] : account.open ? ["due", "To deliver"] : account.paid || bill ? ["done", "Complete"] : null;
     return `<section class="panel account">
       <div class="account-head">
         <div><h2>${bill ? `Bill ${esc(bill.billNo)}` : "Open advance"}
@@ -159,14 +181,9 @@
         </div>
       </div>
       <dl class="account-figures">
-        ${bill ? `<div><dt>Bill total</dt><dd>${money(account.billTotal)}</dd></div>` : ""}
-        <div><dt>Advance</dt><dd>${money(account.paid)}</dd></div>
-        <div><dt>Delivered</dt><dd>${money(account.delivered)}</dd></div>
-        <div><dt>${account.over ? "Over advance" : "Still to deliver"}</dt>
-          <dd class="${account.over ? "bad" : ""}">${money(account.over || account.due)}</dd></div>
-        ${unpaid ? `<div><dt>Unpaid on this bill</dt><dd>${money(unpaid)}</dd></div>` : ""}
+        ${figures}
       </dl>
-      ${advanceBar(account)}
+      ${deliveryBar(account)}
       ${bill ? billItems(account) : ""}
       ${ledger(account)}
     </section>`;
@@ -185,9 +202,9 @@
       </div>
       <p class="print-only">Vanu Electric. Client account printed on ${date(today())}.</p>
       ${client.accounts.length > 1 ? `<dl class="figures three">
-        <div class="lead"><dt>Still to deliver</dt><dd>${money(client.due)}</dd></div>
-        <div><dt>Advance received</dt><dd>${money(client.paid)}</dd></div>
-        <div><dt>Delivered</dt><dd>${money(client.delivered)}</dd></div></dl>` : ""}
+        <div class="lead"><dt>Open advance left</dt><dd>${money(client.due)}</dd></div>
+        <div><dt>Pieces left on bills</dt><dd>${num(client.piecesLeft)}</dd></div>
+        <div><dt>Advance received</dt><dd>${money(client.paid)}</dd></div></dl>` : ""}
       ${client.accounts.map(accountView).join("")}`;
   }
 
