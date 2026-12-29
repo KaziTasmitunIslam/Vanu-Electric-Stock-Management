@@ -48,9 +48,9 @@ password and no client data in it. Never write the password in any of these file
 | When this happens | Do this |
 | --- | --- |
 | A client pays and will choose products later | **New advance > Open advance** |
-| A client pays for fixed products | **New advance > Against a bill**, then enter the bill no, date and products |
+| A client orders fixed products | **New advance > Against a bill**, then enter the bill no, date and products. Add the money later with **Add payment** |
 | A client pays more money | Open the client, then **Add payment** |
-| Goods go out | **Add chalan**. On an open advance you can leave the rate empty |
+| Goods go out | **Add chalan**. On a bill, type the pieces beside each product. On an open advance you can leave the rate empty |
 | The rate is decided later | Open the client and press **Set rate** on that chalan |
 | The advance is used up | Open the client and press **Write bill**. Enter the bill no and date, and tick its chalans |
 | A small amount of product is left at the end | Open the client and press **Settle and complete**. Choose **Cashback**, **Settle in bill** or **Move to new advance**, and enter the bill no |

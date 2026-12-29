@@ -192,6 +192,11 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .choice span { color: var(--muted); font-size: 15px; }
 .choice b { display: block; color: var(--ink); font-size: 16px; font-weight: 500; }
 .bill-part .pair { margin-bottom: 16px; }
+.wanted label { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 12px; border: 1px solid var(--line); }
+.wanted label + label { border-top: 0; }
+.wanted small { display: block; color: var(--muted); }
+.wanted input { flex: none; width: 110px; text-align: right; }
+[data-fill] { margin-top: 10px; }
 .picks .check { padding: 9px 12px; border: 1px solid var(--line); }
 .picks .check + .check { border-top: 0; }
 .picks b { margin-left: auto; font-weight: 500; }
