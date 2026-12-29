@@ -9,8 +9,8 @@ window.VANU_DEMO = function () {
 
   return {
     settlements: [
-      { id: "demo-s1", clientId: "demo-c3", billId: "", date: "2026-11-28", way: "New advance", amount: 1596, cash: 0, bank: 0,
-        bankName: "", accountNo: "", chequeNo: "", note: "", entries: "demo-p6 demo-d9" }
+      { id: "demo-s1", clientId: "demo-c3", billId: "", date: "2026-11-28", billNo: "1045", way: "New advance", amount: 1596, cash: 0, bank: 0,
+        bankName: "", accountNo: "", chequeNo: "", note: "", entries: "demo-b4 demo-p6 demo-d9" }
     ],
     catalog: [
       { id: "demo-i1", name: "Ceiling fan", size: "56 inch" },
@@ -32,6 +32,7 @@ window.VANU_DEMO = function () {
       { id: "demo-b2", clientId: "demo-c4", billNo: "1037", date: "2026-11-05", note: "", kind: "Fixed", total: 43500, items: [
         item("Exhaust fan 10 inch", 30)
       ] },
+      { id: "demo-b4", clientId: "demo-c3", billNo: "1045", date: "2026-11-28", note: "", kind: "Open advance", total: 0, items: [] },
       { id: "demo-b3", clientId: "demo-c3", billNo: "1049", date: "2026-12-05", note: "", kind: "Open advance", total: 0, items: [] }
     ],
     payments: [
@@ -49,7 +50,7 @@ window.VANU_DEMO = function () {
       chalan("demo-d4", "demo-c2", "demo-b1", "2309", "2026-11-22", item("Ceiling fan 56 inch", 25), item("Wire 1.5 rm coil", 10)),
       chalan("demo-d5", "demo-c2", "demo-b1", "2337", "2026-12-09", item("Ceiling fan 56 inch", 15), item("Water pump motor 1 HP", 4)),
       chalan("demo-d8", "demo-c1", "", "2352", "2026-12-24", item("Exhaust fan 10 inch", 12)),
-      chalan("demo-d9", "demo-c3", "", "2314", "2026-11-25", item("Water pump motor 1 HP", 6, 7400), item("Wire 1.5 rm coil", 2, 2002)),
+      chalan("demo-d9", "demo-c3", "demo-b4", "2314", "2026-11-25", item("Water pump motor 1 HP", 6, 7400), item("Wire 1.5 rm coil", 2, 2002)),
       chalan("demo-d6", "demo-c3", "demo-b3", "2329", "2026-12-04", item("Table fan 16 inch", 28, 2300)),
       chalan("demo-d7", "demo-c4", "demo-b2", "2305", "2026-11-19", item("Exhaust fan 10 inch", 30))
     ]

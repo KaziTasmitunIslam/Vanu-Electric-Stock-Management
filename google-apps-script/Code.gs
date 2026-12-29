@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 5; // the website checks this to know what the script can store
+var VERSION = 6; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -71,8 +71,9 @@ var TABLES = {
   }
 };
 
+// "In bill" means the leftover was adjusted in the bill, so no money moves.
 // "New advance" moves the leftover into the client's next open advance. "None" means nothing was left.
-var WAYS = ['Cashback', 'New advance', 'None'];
+var WAYS = ['Cashback', 'In bill', 'New advance', 'None'];
 
 // "Open advance" bills are written later for chalans that were already delivered.
 // Their chalans carry the Bill ID, and the bill amount is the total of those chalans.
@@ -304,8 +305,11 @@ function save_(records) {
   var settlements = (records.settlements || []).map(cleanSettlement_);
 
   var closed = closed_(now);
+  // The same settlement may be sent twice after a lost connection. Its own entries are then allowed.
+  var saving = index_(settlements);
+  function shut(id) { return closed[id] && !saving[closed[id]]; }
   bills.concat(payments, chalans).forEach(function (r) {
-    if (closed[r.id] || closed[r.billId]) throw fail_(CLOSED);
+    if (shut(r.id) || shut(r.billId)) throw fail_(CLOSED);
   });
   settlements.forEach(function (s) { checkSettlement_(s, now, closed); });
 
@@ -341,7 +345,7 @@ function save_(records) {
   });
   payments.forEach(function (p) { put_('payments', p.id, [merge_(p, names(p), { total: round_(p.cash + p.bank) })]); });
   chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
-  settlements.forEach(function (s) { put_('settlements', s.id, [merge_(s, names(s))]); });
+  settlements.forEach(function (s) { put_('settlements', s.id, [merge_(s, names(s), s.billId ? {} : { billNo: s.billNo })]); });
   refreshTotals_();
 
   SpreadsheetApp.flush();
@@ -518,7 +522,7 @@ function cleanSettlement_(s) {
   if (entries.length > 49000) throw fail_('This deal has too many entries to complete.'); // one cell holds 50,000 characters
   return {
     id: id_(s.id), clientId: id_(s.clientId), billId: s.billId ? id_(s.billId) : '', date: date_(s.date),
-    way: s.way, amount: amount, cash: cash, bank: bank,
+    billNo: text_(s.billNo), way: s.way, amount: amount, cash: cash, bank: bank,
     bankName: bank ? text_(s.bankName, 'Bank name', true) : '',
     accountNo: bank ? text_(s.accountNo) : '', chequeNo: bank ? text_(s.chequeNo) : '',
     note: text_(s.note), entries: entries

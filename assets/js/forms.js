@@ -637,6 +637,12 @@
     const account = owner.accounts.find((a) => a.id === billId);
     const { bill: onBill, balance } = account;
     const recordId = Store.newId();
+    const newBillId = Store.newId();
+    const { unbilled } = account;
+    const needsBillNo = !onBill && balance > 0 && account.chalans.length > 0;
+    // Once every chalan is on a bill, the last bill is most likely the one meant.
+    const lastBill = !onBill && !unbilled.length && account.bills[account.bills.length - 1];
+    const typedBill = (form) => account.bills.find((b) => Store.key(b.billNo) === Store.key(form.elements.billNo.value));
     // A bill is counted in pieces, so only its bill amount can suggest what is left in money.
     const left = onBill ? Math.max(0, onBill.total ? Store.round(account.paid - onBill.total) : 0) : balance;
     const way = (form) => (form.elements.way ? form.elements.way.value : "None");
@@ -650,43 +656,71 @@
       submit: "Complete deal",
       body: `${choose ? `<fieldset class="choice wide"><legend>How is the leftover settled?</legend>
           ${option("Cashback", "Cashback", "Give the money back to the client", !nothing)}
+          ${option(Store.IN_BILL, "Settle in bill", "Adjust the amount in the bill")}
           ${option(Store.NEW_ADVANCE, "Move to new advance", "Give products for it later")}
           ${onBill ? option("None", "Nothing to settle", "Only complete the deal", nothing) : ""}
         </fieldset>` : ""}
-        ${field("date", "Date", today(), { type: "date", required: true, wide: true })}
+        ${field("date", "Date", today(), { type: "date", required: true, wide: Boolean(onBill) })}
+        ${onBill ? "" : field("billNo", "Bill no", lastBill ? lastBill.billNo : "", { required: needsBillNo })}
         ${choose ? `<div class="pair wide" data-cashback>${paidBy(left ? { cash: left, bank: 0 } : undefined)}</div>` : ""}
-        ${onBill ? `<div class="wide" data-move>${field("moved", "Amount to move", left || "", { number: true, required: true })}</div>` : ""}
-        ${field("note", "Note", "", { wide: true })}`,
+        ${onBill ? `<div class="wide" data-move>${field("moved", "Amount to settle", left || "", { number: true, required: true })}</div>` : ""}
+        <div class="wide" data-note>${field("note", "Note")}</div>`,
       live(form) {
         const chosen = way(form);
+        const noMoney = chosen === Store.NEW_ADVANCE || chosen === Store.IN_BILL;
+        $("[data-note]", form).hidden = noMoney;
         const back = choose ? livePaid(form) : 0;
         if (choose) $("[data-cashback]", form).hidden = chosen !== "Cashback";
-        if (onBill) $("[data-move]", form).hidden = chosen !== Store.NEW_ADVANCE;
+        if (onBill) $("[data-move]", form).hidden = !noMoney;
         const warnings = [];
+        const same = onBill ? null : typedBill(form);
+        const numbers = unbilled.map((c) => c.chalanNo).join(", ");
+        const billNo = onBill ? "" : form.elements.billNo.value.trim();
         if (account.piecesLeft) warnings.push(`${plural(account.piecesLeft, "piece")} left on this bill will not be delivered.`);
-        if (account.unbilled.length) warnings.push(`Not on a bill yet: chalan ${account.unbilled.map((c) => c.chalanNo).join(", ")}. If you need a bill, write it first.`);
+        if (unbilled.length && !billNo && !needsBillNo) warnings.push(`Not on a bill yet: chalan ${numbers}. Enter a bill no to put it on one.`);
+        const hints = [
+          unbilled.length && billNo ? `Chalan ${numbers} will be put on bill ${billNo}.` : "",
+          chosen === Store.NEW_ADVANCE ? `The amount is added to the client's ${onBill ? "" : "next "}open advance.` : "",
+          chosen === Store.IN_BILL ? "No money is given back and nothing moves to a new advance." : ""
+        ].filter(Boolean);
         return `<dl>
           ${onBill ? "" : `<div><dt>Left to settle</dt><dd>${money(left)}</dd></div>`}
           ${chosen === "Cashback" ? `<div><dt>Cashback</dt><dd>${money(back)}</dd></div>` : ""}
-        </dl>${chosen === Store.NEW_ADVANCE ? `<p class="hint">The amount is added to the client's ${onBill ? "" : "next "}open advance.</p>` : ""}
-        ${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+        </dl>${hints.map((h) => `<p class="hint">${esc(h)}</p>`).join("")}
+        ${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+        ${onBill || same ? "" : billTwin(form, newBillId)}`;
       },
       save(form) {
         const chosen = way(form);
+        const noMoney = chosen === Store.NEW_ADVANCE || chosen === Store.IN_BILL;
+        const day = text(form, "date", "Date");
+        const billNo = onBill ? onBill.billNo : text(form, "billNo", needsBillNo ? "Bill no" : "");
         const paid = chosen === "Cashback" ? readPayment(form) : { cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "" };
         let settledAmount = 0;
         if (chosen === "Cashback") settledAmount = Store.paidOf(paid);
-        if (chosen === Store.NEW_ADVANCE) settledAmount = onBill ? amount(form.elements.moved, "Amount to move") : left;
-        if (chosen === Store.NEW_ADVANCE && settledAmount <= 0) throw new Problem("Enter the amount to move.", form.elements.moved);
+        if (noMoney) settledAmount = onBill ? amount(form.elements.moved, "Amount to settle") : left;
+        if (noMoney && settledAmount <= 0) throw new Problem("Enter the amount to settle.", form.elements.moved);
         if (!onBill && settledAmount !== left) {
           throw new Problem(`The cashback must be ${money(left)}, the amount left.`, form.elements.byCash.checked ? form.elements.cash : form.elements.bank);
         }
+        // Chalans without a bill go on the bill named here. A new number writes a new bill.
+        const records = { bills: [], chalans: [], settlements: [] };
+        const entries = [...account.entries];
+        if (!onBill && billNo && unbilled.length) {
+          const same = typedBill(form);
+          if (!same) {
+            records.bills.push({ id: newBillId, clientId, billNo, date: day, kind: Store.OPEN_BILL, total: 0, items: [], note: "" });
+            entries.push(newBillId);
+          }
+          records.chalans = unbilled.map((c) => ({ ...c, billId: same ? same.id : newBillId }));
+        }
+        records.settlements.push({
+          id: recordId, clientId, billId, billNo, date: day, way: chosen, amount: settledAmount,
+          ...paid, note: noMoney ? "" : text(form, "note"), entries: entries.join(" ")
+        });
         return {
           settled: true,
-          records: { settlements: [{
-            id: recordId, clientId, billId, date: text(form, "date", "Date"), way: chosen, amount: settledAmount,
-            ...paid, note: text(form, "note"), entries: account.entries.join(" ")
-          }] },
+          records,
           message: "Deal completed"
         };
       }

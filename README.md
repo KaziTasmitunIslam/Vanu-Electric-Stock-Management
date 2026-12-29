@@ -53,7 +53,7 @@ password and no client data in it. Never write the password in any of these file
 | Goods go out | **Add chalan**. On an open advance you can leave the rate empty |
 | The rate is decided later | Open the client and press **Set rate** on that chalan |
 | The advance is used up | Open the client and press **Write bill**. Enter the bill no and date, and tick its chalans |
-| A small amount of product is left at the end | Open the client and press **Settle and complete**. Choose **Cashback** or **Move to new advance** |
+| A small amount of product is left at the end | Open the client and press **Settle and complete**. Choose **Cashback**, **Settle in bill** or **Move to new advance**, and enter the bill no |
 | A client pays what was left on a bill | **Bills**, then **Receive payment** |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 

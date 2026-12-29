@@ -84,6 +84,7 @@
   // A fixed bill lists its products from the start and has an account of its own.
   const OPEN_BILL = "Open advance";
   const NEW_ADVANCE = "New advance";
+  const IN_BILL = "In bill";
   const isOpenBill = (bill) => bill.kind === OPEN_BILL;
 
   const payState = (total, paid) => (total <= 0 ? "unset" : paid >= total ? "paid" : paid > 0 ? "part" : "unpaid");
@@ -217,7 +218,7 @@
     demo: !API_URL,
     data: EMPTY,
     clients: [],
-    label, OPEN_BILL, NEW_ADVANCE, payBills, round, sum, key, newId, amountOf, piecesOf, unratedOf, paidOf,
+    label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, unratedOf, paidOf,
 
     signedIn: () => !API_URL || Boolean(localStorage.getItem(TOKEN_KEY)),
     async login(password) {
@@ -233,7 +234,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 5);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 6);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -249,7 +250,7 @@
     async save(records) {
       const { payments = [], clients = [], catalog = [], bills = [], settlements = [] } = records;
       // Which version of Code.gs can store these details.
-      const needs = settlements.length ? 5 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

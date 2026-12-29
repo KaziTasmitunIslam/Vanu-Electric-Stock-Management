@@ -59,7 +59,7 @@
     const found = withAccount().filter(FILTERS[list.filter][1]).filter((c) => !words || [
       c.name, c.person, c.phone, c.address,
       ...[...c.accounts, ...c.closed].flatMap((a) => [
-        a.bill ? a.bill.billNo : "", ...a.bills.map((b) => b.billNo), ...a.chalans.map((x) => x.chalanNo)
+        a.bill ? a.bill.billNo : "", a.settled ? a.settled.billNo : "", ...a.bills.map((b) => b.billNo), ...a.chalans.map((x) => x.chalanNo)
       ])
     ].some((value) => Store.key(value).includes(words)));
 
@@ -320,16 +320,16 @@
     const small = !bill && leftover && account.delivered > 0 && balance <= account.paid * 0.05;
     return {
       action: button(leftover ? "Settle and complete" : "Complete deal", "settle", { bill: account.id }, "small"),
-      hint: small ? `<p class="callout">Only ${money(balance)} is left. You can settle it by cashback or move it to a new advance.</p>` : ""
+      hint: small ? `<p class="callout">Only ${money(balance)} is left. You can settle it by cashback, in the bill, or in a new advance.</p>` : ""
     };
   }
 
-  const WAYS = { Cashback: "Cashback given", [Store.NEW_ADVANCE]: "Moved to new advance" };
+  const WAYS = { Cashback: "Cashback given", [Store.IN_BILL]: "Settled in bill", [Store.NEW_ADVANCE]: "Moved to new advance" };
 
   function settledLine(s) {
     const bank = s.bank ? [`${s.cash ? `${money(s.cash)} cash, ${money(s.bank)} ` : ""}${s.bankName}`,
       s.accountNo && `A/C ${s.accountNo}`, s.chequeNo && `Cheque ${s.chequeNo}`] : [];
-    return [`Completed ${date(s.date)}`, ...bank, s.note].filter(Boolean).map(esc).join(" · ");
+    return [`Completed ${date(s.date)}`, !s.billId && s.billNo && `Bill ${s.billNo}`, ...bank, s.note].filter(Boolean).map(esc).join(" · ");
   }
 
   // Completed deals stay folded away under the current ones.
@@ -337,7 +337,7 @@
     ${client.closed.map((a) => {
       const s = a.settled;
       return `<details class="closed"><summary><b>${a.bill ? `Bill ${esc(a.bill.billNo)}` : "Open advance"}</b>
-        <span>Completed ${date(s.date)}</span><span>Advance ${money(a.paid)}</span>
+        <span>Completed ${date(s.date)}</span>${!s.billId && s.billNo ? `<span>Bill ${esc(s.billNo)}</span>` : ""}<span>Advance ${money(a.paid)}</span>
         ${WAYS[s.way] ? `<span>${WAYS[s.way]} ${money(s.amount)}</span>` : ""}</summary>${accountView(a)}</details>`;
     }).join("")}`;
 
