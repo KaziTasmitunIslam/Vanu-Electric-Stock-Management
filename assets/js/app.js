@@ -2,9 +2,13 @@
 (function () {
   "use strict";
 
-  const { $, esc, num, money, date, today, plural, toast } = window.UI;
+  const { $, esc, num, money, date, today, plural, quantity, itemQuantity, toast } = window.UI;
   const Store = window.Store;
   const view = $("#view");
+
+  // "40 of 93 pieces", with cartons on a line of their own
+  const progress = ({ done, ordered }) => [["pieces", "piece"], ["cartons", "carton"]]
+    .filter(([u]) => done[u] || ordered[u]).map(([u, word]) => `${num(done[u])} of ${plural(ordered[u], word)}`).join("<br>");
 
   const list = { filter: "due", bills: "open" };
   const search = { "due-delivery": "", bills: "", clients: "", catalog: "" };
@@ -33,7 +37,7 @@
 
   function deliveryBar(account) {
     const { bill } = account;
-    const show = bill ? (n) => plural(n, "piece") : money;
+
     const whole = bill ? account.pieces : account.paid;
     const taken = bill ? account.piecesDone : account.delivered;
     const scale = Math.max(whole, taken);
@@ -43,12 +47,13 @@
       const value = bill ? Store.piecesOf(c) : Store.amountOf(c);
       const inside = Math.max(0, Math.min(value, whole - used));
       used += value;
-      const tip = esc(`Chalan ${c.chalanNo}, ${date(c.date)}: ${show(value)}`);
+      const tip = esc(`Chalan ${c.chalanNo}, ${date(c.date)}: ${bill ? quantity(Store.tally(c.items)) : money(value)}`);
       const part = (amount, style) => amount > 0
         ? `<i class="${style}" style="width:${(amount / scale) * 100}%" title="${tip}"></i>` : "";
       return part(inside, "") + part(value - inside, "beyond");
     }).join("");
-    const label = `${show(taken)} delivered from ${bill ? "a bill" : "an advance"} of ${show(whole)}`;
+    const label = bill ? `${quantity(account.count.done)} delivered from a bill of ${quantity(account.count.ordered)}`
+      : `${money(taken)} delivered from an advance of ${money(whole)}`;
     return `<div class="advance-bar" role="img" aria-label="${esc(label)}">${parts}</div>`;
   }
 
@@ -84,11 +89,11 @@
             <small>${esc(kinds.filter(Boolean).join(" · "))}</small></td>
           <td class="last" data-label="Last delivery">${c.lastDelivery ? date(c.lastDelivery) : "–"}</td>
           <td class="n" data-label="Advance">${money(c.paid)}</td>
-          <td class="n" data-label="Delivered">${both(money(c.delivered), `${num(c.piecesDone)} of ${plural(c.pieces, "piece")}`)}</td>
-          <td class="n key">${both(money(c.due), plural(c.piecesLeft, "piece"))}
+          <td class="n" data-label="Delivered">${both(money(c.delivered), progress(c.count))}</td>
+          <td class="n key">${both(money(c.due), quantity(c.count.left))}
             ${c.unrated ? `<small class="wait">${plural(c.unrated, "chalan")} without rate</small>` : ""}
             ${c.toPay ? `<small class="bad">${money(c.toPay)} still to pay</small>` : ""}
-            ${c.piecesOver ? `<small class="bad">${plural(c.piecesOver, "piece")} over bill</small>` : ""}</td>
+            ${c.piecesOver ? `<small class="bad">${quantity(c.count.over)} over bill</small>` : ""}</td>
           <td class="act">${button("Add chalan", "chalan", { client: c.id }, "small")}</td>
         </tr>`;
       }).join("")}</tbody></table>`;
@@ -107,7 +112,7 @@
       </div>
       <dl class="figures">
         <div class="lead"><dt>Open advance left</dt><dd>${money(total((c) => c.due))}</dd></div>
-        <div><dt>Pieces left on bills</dt><dd>${num(total((c) => c.piecesLeft))}</dd></div>
+        <div><dt>Left on bills</dt><dd>${quantity(Store.addCounts(Store.clients.map((c) => c.count)).left)}</dd></div>
         <div><dt>Chalans without a rate</dt><dd class="${unrated ? "wait" : ""}">${num(unrated)}</dd></div>
         <div><dt>Clients still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
       </dl>
@@ -206,13 +211,13 @@
     const row = (label, value, style = "") => `<div class="${style}"><dt>${label}</dt><dd>${value}</dd></div>`;
     const open = b.kind === Store.OPEN_BILL;
     const products = open
-      ? `<table class="invoice-lines"><thead><tr><th>Chalan no</th><th>Product</th><th class="n">Pieces</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead>
+      ? `<table class="invoice-lines"><thead><tr><th>Chalan no</th><th>Product</th><th class="n">Quantity</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead>
         <tbody>${b.chalans.flatMap((c) => c.items.map((item, i) => `<tr>
           <td>${i ? "" : `${esc(c.chalanNo)}<small>${date(c.date)}</small>`}</td><td>${esc(item.product)}</td>
-          <td class="n">${num(item.pieces)}</td><td class="n">${item.rate ? money(item.rate) : '<span class="wait">Not set</span>'}</td>
+          <td class="n">${itemQuantity(item)}</td><td class="n">${item.rate ? money(item.rate) : '<span class="wait">Not set</span>'}</td>
           <td class="n">${item.rate ? money(Store.round(item.pieces * item.rate)) : "–"}</td></tr>`)).join("")}</tbody></table>`
-      : `<table class="invoice-lines"><thead><tr><th>Product</th><th class="n">Pieces</th></tr></thead>
-        <tbody>${b.items.map((i) => `<tr><td>${esc(i.product)}</td><td class="n">${num(i.pieces)}</td></tr>`).join("")}</tbody></table>`;
+      : `<table class="invoice-lines"><thead><tr><th>Product</th><th class="n">Quantity</th></tr></thead>
+        <tbody>${b.items.map((i) => `<tr><td>${esc(i.product)}</td><td class="n">${itemQuantity(i)}</td></tr>`).join("")}</tbody></table>`;
     // Charges can also be covered by a leftover that was settled in this bill.
     const unpaidCharges = Store.sum(b.charges.filter((c) => c.paid !== "Yes"), (c) => c.amount);
     const chargeState = (c) => (c.paid === "Yes" || b.adjusted >= unpaidCharges ? "paid" : b.adjusted ? "part" : "unpaid");
@@ -355,12 +360,12 @@
           <td>${i ? "" : esc(chalan.chalanNo)}</td>
           ${bill ? "" : `<td>${i ? "" : esc(billNo(chalan)) || "–"}</td>`}
           <td>${esc(item.product)}${last ? note(chalan.note) : ""}</td>
-          <td class="n">${num(item.pieces)}</td>${prices}
+          <td class="n">${itemQuantity(item)}</td>${prices}
           <td class="act">${i ? "" : button(edit, "chalan", { id: chalan.id }, "link")}</td></tr>`;
       }).join("")}</tbody>`;
     }).join("");
     return `${head}<div class="scroll" tabindex="0" role="region" aria-label="Deliveries"><table class="ledger ${bill ? "narrow" : ""}">
-      <thead><tr><th>Date</th><th>Chalan no</th>${bill ? "" : "<th>Bill no</th>"}<th>Product</th><th class="n">Pieces</th>
+      <thead><tr><th>Date</th><th>Chalan no</th>${bill ? "" : "<th>Bill no</th>"}<th>Product</th><th class="n">Quantity</th>
         ${bill ? "" : `<th class="n">Rate</th><th class="n">Amount</th><th class="n">Total</th><th class="n">Advance left</th>`}<th><span class="sr">Action</span></th></tr></thead>
       ${rows}</table></div>`;
   }
@@ -369,7 +374,7 @@
     <div class="scroll" tabindex="0" role="region" aria-label="Products on this bill"><table class="bill-items">
     <thead><tr><th>Product</th><th class="n">Ordered</th><th class="n">Delivered</th><th class="n">Left</th></tr></thead>
     <tbody>${account.items.map((i) => `<tr><td>${esc(i.product)}</td>
-      <td class="n">${num(i.pieces)}</td><td class="n">${num(i.done)}</td><td class="n key">${num(i.left)}</td></tr>`).join("")}</tbody>
+      <td class="n">${itemQuantity(i)}</td><td class="n">${itemQuantity(i, i.done)}</td><td class="n key">${itemQuantity(i, i.left)}</td></tr>`).join("")}</tbody>
     </table></div>`;
 
   // Settling needs every rate set and nothing left for the client to pay.
@@ -407,9 +412,9 @@
     const undo = settled && !settled.locked ? button("Undo", "undoSettle", { id: settled.id }, "small") : "";
     const figure = (label, value, style = "") => `<div><dt>${label}</dt><dd class="${style}">${value}</dd></div>`;
     const figures = bill
-      ? figure("Total advance", money(account.paid)) + figure("Pieces ordered", num(account.pieces)) +
-        figure("Pieces delivered", num(account.piecesDone)) + figure("Pieces left", num(account.piecesLeft)) +
-        (account.piecesOver ? figure("Over the bill", num(account.piecesOver), "bad") : "") +
+      ? figure("Total advance", money(account.paid)) + figure("Ordered", quantity(account.count.ordered)) +
+        figure("Delivered", quantity(account.count.done)) + figure("Left", quantity(account.count.left)) +
+        (account.piecesOver ? figure("Over the bill", quantity(account.count.over), "bad") : "") +
         (bill.total ? figure("Bill amount", money(bill.total)) + figure("Still to pay", money(account.toPay), account.toPay ? "bad" : "") : "")
       : figure("Total advance", money(account.paid)) + figure("Delivered", money(account.delivered)) +
         (settled ? "" : account.over ? figure("Still to pay", money(account.over), "bad") : figure("Still to deliver", money(account.due))) +
@@ -450,7 +455,7 @@
       <p class="print-only">Vanu Electric. Client account printed on ${date(today())}.</p>
       ${client.accounts.length > 1 ? `<dl class="figures three">
         <div class="lead"><dt>Open advance left</dt><dd>${money(client.due)}</dd></div>
-        <div><dt>Pieces left on bills</dt><dd>${num(client.piecesLeft)}</dd></div>
+        <div><dt>Left on bills</dt><dd>${quantity(client.count.left)}</dd></div>
         <div><dt>Advance received</dt><dd>${money(client.paid)}</dd></div></dl>` : ""}
       ${client.accounts.map(accountView).join("")}
       ${closedDeals(client)}`;
@@ -487,7 +492,7 @@
     const invoice = Store.bill(billRoute());
     const notice = Store.demo
       ? "Demo mode with sample data. Nothing you enter is saved until you connect your Google Sheet (see README)."
-      : Store.outdated ? "Some new details, such as extra charges, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
+      : Store.outdated ? "Some new details, such as cartons, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
     $("#notice").textContent = notice;
     $("#notice").hidden = !notice;
     $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +

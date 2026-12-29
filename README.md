@@ -50,7 +50,7 @@ password and no client data in it. Never write the password in any of these file
 | A client pays and will choose products later | **New advance > Open advance** |
 | A client orders fixed products | **New advance > Against a bill**, then enter the bill no, date and products. Add the money later with **Add payment** |
 | A client pays more money | Open the client, then **Add payment** |
-| Goods go out | **Add chalan**. On a bill, type the pieces beside each product. On an open advance you can leave the rate empty |
+| Goods go out | **Add chalan**. On a bill, type the quantity beside each product. On an open advance you can leave the rate empty |
 | The rate is decided later | Open the client and press **Set rate** on that chalan |
 | The advance is used up | Open the client and press **Write bill**. Enter the bill no and date, and tick its chalans |
 | A small amount of product is left at the end | Open the client and press **Settle and complete**. Choose **Cashback**, **Settle in bill** or **Move to new advance**, and enter the bill no |
@@ -59,7 +59,8 @@ password and no client data in it. Never write the password in any of these file
 | A client needs an invoice | **Bills**, open the bill, then **Print invoice**. Choose "Save as PDF" to send it |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
-An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces.
+An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces and cartons.
+Every product line counts pieces or cartons. The website never converts one to the other, so the rate is per carton when you choose cartons.
 A chalan without a rate is not taken from the advance until you set it. In the Google Sheet it shows as rate 0.
 
 A chalan can go over the advance or the bill. The website warns you but still lets you save it.

@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 7; // the website checks this to know what the script can store
+var VERSION = 8; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -45,18 +45,20 @@ var TABLES = {
     sheet: 'Bills',
     cols: {
       id: 'Bill ID', date: 'Bill Date', billNo: 'Bill No', client: 'Client', product: 'Product', pieces: 'Pieces',
-      rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', kind: 'Bill Type', total: 'Bill Amount'
+      unit: 'Unit', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', kind: 'Bill Type', total: 'Bill Amount'
     },
     nums: ['pieces', 'rate', 'amount', 'total'],
-    added: { kind: '', total: '' }
+    added: { kind: '', total: '', unit: '' }
   },
   chalans: {
     sheet: 'Deliveries',
     cols: {
       id: 'Chalan ID', date: 'Date', chalanNo: 'Chalan No', client: 'Client', billNo: 'Bill No', product: 'Product',
-      pieces: 'Pieces', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
+      pieces: 'Pieces', unit: 'Unit', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
     },
-    nums: ['pieces', 'rate', 'amount']
+    nums: ['pieces', 'rate', 'amount'],
+    // The "Pieces" column holds the number. "Unit" says whether it counts pieces or cartons. Empty means pieces.
+    added: { unit: '' }
   },
   // Extra costs written on a bill only, such as a delivery charge. They never touch the advance.
   charges: {
@@ -280,7 +282,7 @@ function grouped_(key, fields) {
       fields.forEach(function (f) { record[f] = row[f]; });
       list.push(record);
     }
-    if (row.product) record.items.push({ product: row.product, pieces: row.pieces, rate: row.rate });
+    if (row.product) record.items.push({ product: row.product, pieces: row.pieces, unit: row.unit, rate: row.rate });
   });
   return list;
 }
@@ -557,9 +559,12 @@ function cleanSettlement_(s) {
 function items_(items) {
   if (!Array.isArray(items) || !items.length) throw fail_('Add at least one product.');
   return items.map(function (item) {
-    var pieces = number_(item.pieces, 'Pieces');
-    if (pieces <= 0) throw fail_('Pieces must be more than zero.');
-    return { product: text_(item.product, 'Product', true), pieces: pieces, rate: number_(item.rate, 'Rate') };
+    var pieces = number_(item.pieces, 'Quantity');
+    if (pieces <= 0) throw fail_('Quantity must be more than zero.');
+    return {
+      product: text_(item.product, 'Product', true), pieces: pieces,
+      unit: item.unit === 'Cartons' ? 'Cartons' : 'Pieces', rate: number_(item.rate, 'Rate')
+    };
   });
 }
 

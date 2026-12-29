@@ -35,6 +35,14 @@
 
   const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 
+  // "12 pieces + 4 cartons" from Store.tally()
+  const quantity = ({ pieces, cartons }) => [
+    pieces || !cartons ? plural(pieces, "piece") : "", cartons ? plural(cartons, "carton") : ""
+  ].filter(Boolean).join(" + ");
+
+  // One product line: "0 cartons" keeps its own unit even when nothing is left.
+  const itemQuantity = (item, n = item.pieces) => plural(n, item.unit === "Cartons" ? "carton" : "piece");
+
   let toastTimer;
   function toast(message) {
     const box = $("#toast");
@@ -109,5 +117,5 @@
     });
   }
 
-  window.UI = { askNew, $, $$, esc, num, money, date, today, readNumber, plural, toast, ask };
+  window.UI = { askNew, $, $$, esc, num, money, date, today, readNumber, plural, quantity, itemQuantity, toast, ask };
 })();

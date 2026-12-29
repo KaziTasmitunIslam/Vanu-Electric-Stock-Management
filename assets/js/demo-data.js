@@ -31,7 +31,7 @@ window.VANU_DEMO = function () {
     ],
     bills: [
       { id: "demo-b1", clientId: "demo-c2", billNo: "1042", date: "2026-11-18", note: "", kind: "Fixed", total: 300000, items: [
-        item("Ceiling fan 56 inch", 60), item("Water pump motor 1 HP", 8), item("Wire 1.5 rm coil", 25)
+        item("Ceiling fan 56 inch", 60), item("Water pump motor 1 HP", 8), { ...item("Wire 1.5 rm coil", 25), unit: "Cartons" }
       ] },
       { id: "demo-b2", clientId: "demo-c4", billNo: "1037", date: "2026-11-05", note: "", kind: "Fixed", total: 43500, items: [
         item("Exhaust fan 10 inch", 30)
@@ -51,7 +51,7 @@ window.VANU_DEMO = function () {
       chalan("demo-d1", "demo-c1", "", "2301", "2026-11-14", item("Ceiling fan 56 inch", 20, 2850), item("Wire 1.5 rm coil", 10, 2150)),
       chalan("demo-d2", "demo-c1", "", "2318", "2026-11-27", item("Table fan 16 inch", 25, 2300)),
       chalan("demo-d3", "demo-c1", "", "2344", "2026-12-15", item("Water pump motor 1 HP", 6, 7400)),
-      chalan("demo-d4", "demo-c2", "demo-b1", "2309", "2026-11-22", item("Ceiling fan 56 inch", 25), item("Wire 1.5 rm coil", 10)),
+      chalan("demo-d4", "demo-c2", "demo-b1", "2309", "2026-11-22", item("Ceiling fan 56 inch", 25), { ...item("Wire 1.5 rm coil", 10), unit: "Cartons" }),
       chalan("demo-d5", "demo-c2", "demo-b1", "2337", "2026-12-09", item("Ceiling fan 56 inch", 15), item("Water pump motor 1 HP", 4)),
       chalan("demo-d8", "demo-c1", "", "2352", "2026-12-24", item("Exhaust fan 10 inch", 12)),
       chalan("demo-d9", "demo-c3", "demo-b4", "2314", "2026-11-25", item("Water pump motor 1 HP", 6, 7400), item("Wire 1.5 rm coil", 2, 2002)),

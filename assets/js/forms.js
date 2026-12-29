@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { $, $$, esc, num, money, date, today, plural, readNumber, toast, ask, askNew } = window.UI;
+  const { $, $$, esc, num, money, date, today, quantity, itemQuantity, readNumber, toast, ask, askNew } = window.UI;
   const Store = window.Store;
   const dialog = $("#form-dialog");
 
@@ -74,16 +74,18 @@
 
   const line = (item = {}) => `<div class="line" role="group" aria-label="Product line">
       <input class="l-product" aria-label="Product" list="product-list" autocomplete="off" placeholder="Product" value="${esc(item.product || "")}">
-      <input class="l-pieces" aria-label="Pieces" inputmode="decimal" autocomplete="off" placeholder="Pieces" value="${esc(item.pieces ?? "")}">
-      <input class="l-rate" aria-label="Rate per piece" inputmode="decimal" autocomplete="off" placeholder="Later" value="${esc(item.rate || "")}">
+      <input class="l-pieces" aria-label="Quantity" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(item.pieces ?? "")}">
+      <select class="l-unit" aria-label="Pieces or cartons">
+        <option>Pieces</option><option ${Store.unitOf(item) === Store.CARTONS ? "selected" : ""}>${Store.CARTONS}</option></select>
+      <input class="l-rate" aria-label="Rate" inputmode="decimal" autocomplete="off" placeholder="Later" value="${esc(item.rate || "")}">
       <output class="l-amount">–</output>
       <button type="button" class="icon-btn" data-line="remove" aria-label="Remove this product">×</button>
     </div>`;
 
-  // Bills have no rates or amounts, only products and pieces.
+  // Bills have no rates or amounts, only products and quantities.
   const lines = (items, priced) => `<fieldset class="lines wide ${priced ? "" : "unpriced"}">
       <legend>Products</legend>
-      <div class="line line-head" aria-hidden="true"><span>Product</span><span>Pieces</span><span>Rate</span><span>Amount</span><span></span></div>
+      <div class="line line-head" aria-hidden="true"><span>Product</span><span>Quantity</span><span>Unit</span><span>Rate</span><span>Amount</span><span></span></div>
       <div class="line-rows">${(items.length ? items : [{}]).map(line).join("")}</div>
       <div class="line-tools">
         <button type="button" class="btn small" data-line="add">Add product</button>
@@ -147,9 +149,9 @@
       const [product, pieces, rate] = $$("input", row);
       if (![product, pieces, rate].some((i) => i.value.trim())) continue;
       if (!product.value.trim()) throw new Problem("Enter the product name.", product);
-      const count = amount(pieces, "Pieces");
-      if (count <= 0) throw new Problem(`Enter the pieces for ${product.value.trim()}.`, pieces);
-      items.push({ product: product.value.trim(), pieces: count, rate: priced ? amount(rate, "Rate") : 0 });
+      const count = amount(pieces, "Quantity");
+      if (count <= 0) throw new Problem(`Enter the quantity for ${product.value.trim()}.`, pieces);
+      items.push({ product: product.value.trim(), pieces: count, unit: $(".l-unit", row).value, rate: priced ? amount(rate, "Rate") : 0 });
     }
     if (!items.length) throw new Problem("Add at least one product.", $(".l-product", form));
     return items;
@@ -162,8 +164,8 @@
   function checkUnique(items) {
     const seen = new Set();
     items.forEach((item) => {
-      if (seen.has(Store.key(item.product))) throw new Problem(`${item.product} is on the bill twice. Put it on one line.`);
-      seen.add(Store.key(item.product));
+      if (seen.has(Store.itemKey(item))) throw new Problem(`${item.product} is on the bill twice. Put it on one line.`);
+      seen.add(Store.itemKey(item));
     });
     return items;
   }
@@ -172,6 +174,7 @@
   const draftItems = (form) => $$(".line-rows .line", form).map((row) => ({
     product: $(".l-product", row).value.trim(),
     pieces: readNumber($(".l-pieces", row).value) || 0,
+    unit: $(".l-unit", row).value,
     rate: readNumber($(".l-rate", row).value) || 0
   }));
 
@@ -361,7 +364,7 @@
           <label><input type="radio" name="kind" value="open" checked>
             <span><b>Open advance</b>They choose the products later</span></label>
           <label><input type="radio" name="kind" value="bill">
-            <span><b>Against a bill</b>Products and pieces are fixed now</span></label>
+            <span><b>Against a bill</b>Products and quantities are fixed now</span></label>
         </fieldset>
         <div class="bill-part wide">
           <div class="pair">${field("billNo", "Bill no", "", { required: true })}
@@ -387,7 +390,7 @@
         return `<dl>
           ${bill ? "" : `<div><dt>Advance received</dt><dd>${money(received)}</dd></div>`}
           ${total ? `<div><dt>Bill amount</dt><dd>${money(total)}</dd></div>` : ""}
-          ${bill ? `<div><dt>Pieces on this bill</dt><dd>${num(Store.piecesOf({ items: draftItems(form) }))}</dd></div>` : ""}
+          ${bill ? `<div><dt>On this bill</dt><dd>${quantity(Store.tally(draftItems(form)))}</dd></div>` : ""}
         </dl>${!known && match ? `<p class="hint">${esc(match.name)} is already a client. This will be added to their account.</p>` : ""}`;
       },
       save(form) {
@@ -463,22 +466,22 @@
       return client && client.accounts.find((a) => a.id === form.elements.billId.value);
     };
 
-    // On a bill, only its own products are listed and just the pieces are typed.
-    // When editing, the pieces already on this chalan count as not delivered yet.
+    // On a bill, only its own products are listed and just the quantities are typed.
+    // When editing, the goods already on this chalan count as not delivered yet.
     const sameAsOld = (chosen) => Boolean(old && chosen && Store.accountId(old) === chosen.id);
-    const onOld = (product) => Store.sum(old.items.filter((i) => Store.key(i.product) === Store.key(product)), (i) => i.pieces);
+    const onOld = (item) => Store.sum(old.items.filter((i) => Store.itemKey(i) === Store.itemKey(item)), (i) => i.pieces);
     const wanted = (chosen) => {
       const editing = sameAsOld(chosen);
       const rows = chosen.items.map((i) => {
-        const now = editing ? onOld(i.product) : 0;
-        return { product: i.product, ordered: i.pieces, now, left: Math.max(0, Store.round(i.pieces - i.done + now)) };
+        const now = editing ? onOld(i) : 0;
+        return { product: i.product, unit: Store.unitOf(i), ordered: i.pieces, now, left: Math.max(0, Store.round(i.pieces - i.done + now)) };
       });
       // Older chalans may hold a product that is not on the bill.
-      const names = new Set(rows.map((r) => Store.key(r.product)));
+      const names = new Set(rows.map(Store.itemKey));
       if (editing) old.items.forEach((i) => {
-        if (names.has(Store.key(i.product))) return;
-        names.add(Store.key(i.product));
-        rows.push({ product: i.product, ordered: 0, now: onOld(i.product), left: 0 });
+        if (names.has(Store.itemKey(i))) return;
+        names.add(Store.itemKey(i));
+        rows.push({ product: i.product, unit: Store.unitOf(i), ordered: 0, now: onOld(i), left: 0 });
       });
       return rows.filter((r) => r.left > 0 || r.now > 0);
     };
@@ -487,19 +490,19 @@
       if (!rows.length) return `<p class="hint">Everything on this bill is already delivered.</p>`;
       return `<fieldset class="wanted"><legend>Products on this bill</legend>
         ${rows.map((r) => `<label><span>${esc(r.product)}<small>${r.ordered
-          ? `${num(r.left)} left of ${num(r.ordered)}` : "Not on this bill"}</small></span>
-          <input class="b-pieces" data-product="${esc(r.product)}" data-left="${r.left}" inputmode="decimal" autocomplete="off"
-            placeholder="Pieces" aria-label="Pieces of ${esc(r.product)}" value="${r.now || ""}"></label>`).join("")}
+          ? `${num(r.left)} left of ${itemQuantity(r, r.ordered)}` : "Not on this bill"}</small></span>
+          <input class="b-pieces" data-product="${esc(r.product)}" data-unit="${r.unit}" data-left="${r.left}" inputmode="decimal" autocomplete="off"
+            placeholder="${r.unit}" aria-label="${r.unit} of ${esc(r.product)}" value="${r.now || ""}"></label>`).join("")}
         </fieldset>
         <button type="button" class="btn small" data-fill>Deliver all that is left</button>`;
     };
     const typedItems = (form) => form.elements.billId.value
-      ? $$(".b-pieces", form).map((i) => ({ product: i.dataset.product, pieces: readNumber(i.value) || 0, rate: 0 })).filter((i) => i.pieces)
+      ? $$(".b-pieces", form).map((i) => ({ product: i.dataset.product, unit: i.dataset.unit, pieces: readNumber(i.value) || 0, rate: 0 })).filter((i) => i.pieces)
       : draftItems(form);
     const readWanted = (form) => {
       const inputs = $$(".b-pieces", form);
-      const items = inputs.map((i) => ({ product: i.dataset.product, pieces: amount(i, "Pieces"), rate: 0 })).filter((i) => i.pieces > 0);
-      if (!items.length) throw new Problem(inputs.length ? "Enter the pieces for at least one product." : "Everything on this bill is already delivered.", inputs[0]);
+      const items = inputs.map((i) => ({ product: i.dataset.product, unit: i.dataset.unit, pieces: amount(i, i.dataset.unit), rate: 0 })).filter((i) => i.pieces > 0);
+      if (!items.length) throw new Problem(inputs.length ? "Enter the quantity for at least one product." : "Everything on this bill is already delivered.", inputs[0]);
       return items;
     };
     let shownBill = "";
@@ -555,15 +558,15 @@
         if (chosen && chosen.bill) {
           const typed = new Map();
           items.filter((i) => i.product).forEach((i) => {
-            const k = Store.key(i.product);
-            typed.set(k, { product: i.product, pieces: Store.round((typed.get(k)?.pieces || 0) + i.pieces) });
+            const k = Store.itemKey(i);
+            typed.set(k, { ...i, pieces: Store.round((typed.get(k)?.pieces || 0) + i.pieces) });
           });
           typed.forEach((entry, k) => {
-            const onBill = chosen.items.find((i) => Store.key(i.product) === k);
+            const onBill = chosen.items.find((i) => Store.itemKey(i) === k);
             if (!onBill) { warnings.push(`${entry.product} is not on bill ${chosen.bill.billNo}.`); return; }
-            const back = sameAccount ? Store.sum(old.items.filter((i) => Store.key(i.product) === k), (i) => i.pieces) : 0;
+            const back = sameAccount ? Store.sum(old.items.filter((i) => Store.itemKey(i) === k), (i) => i.pieces) : 0;
             const left = Store.round(onBill.pieces - onBill.done + back);
-            if (entry.pieces > left) warnings.push(`${entry.product}: only ${num(Math.max(0, left))} left on the bill.`);
+            if (entry.pieces > left) warnings.push(`${entry.product}: only ${itemQuantity(entry, Math.max(0, left))} left on the bill.`);
           });
         }
         const no = Store.key(form.elements.chalanNo.value);
@@ -572,7 +575,7 @@
           const owner = Store.client(twin.clientId);
           warnings.push(`Chalan ${twin.chalanNo} is already used${owner ? ` for ${owner.name}` : ""} on ${date(twin.date)}.`);
         }
-        return `${onABill ? `<dl><div><dt>Pieces on this chalan</dt><dd>${num(Store.piecesOf({ items }))}</dd></div></dl>` : `<dl>
+        return `${onABill ? `<dl><div><dt>On this chalan</dt><dd>${quantity(Store.tally(items))}</dd></div></dl>` : `<dl>
           <div><dt>Advance left before</dt><dd>${current(form) ? money(before) : "–"}</dd></div>
           <div><dt>This chalan</dt><dd>${money(total)}</dd></div>
           <div><dt>Advance left after</dt><dd class="${after < 0 && current(form) ? "bad" : ""}">${current(form) ? money(after) : "–"}</dd></div>
@@ -611,7 +614,7 @@
         ${field("note", "Note", old.note, { wide: true })}`,
       onRemove: { type: "bills", id },
       removeText: `Delete bill ${old.billNo}? Its payments and chalans must be deleted first.`,
-      live: (form) => `<dl><div><dt>Pieces on this bill</dt><dd>${num(Store.piecesOf({ items: draftItems(form) }))}</dd></div></dl>`,
+      live: (form) => `<dl><div><dt>On this bill</dt><dd>${quantity(Store.tally(draftItems(form)))}</dd></div></dl>`,
       save: (form) => ({
         records: { bills: [{
           id, clientId, billNo: text(form, "billNo", "Bill no"), date: text(form, "date", "Bill date"),
@@ -693,7 +696,7 @@
     // Once every chalan is on a bill, the last bill is most likely the one meant.
     const lastBill = !onBill && !unbilled.length && account.bills[account.bills.length - 1];
     const typedBill = (form) => account.bills.find((b) => Store.key(b.billNo) === Store.key(form.elements.billNo.value));
-    // A bill is counted in pieces, so only its bill amount can suggest what is left in money.
+    // A bill is counted in goods, so only its bill amount can suggest what is left in money.
     const left = onBill ? Math.max(0, onBill.total ? Store.round(account.paid - onBill.total) : 0) : balance;
     const way = (form) => (form.elements.way ? form.elements.way.value : "None");
     const option = (value, title, line, on) => `<label><input type="radio" name="way" value="${value}" ${on ? "checked" : ""}>
@@ -726,7 +729,7 @@
         const same = onBill ? null : typedBill(form);
         const numbers = unbilled.map((c) => c.chalanNo).join(", ");
         const billNo = onBill ? "" : form.elements.billNo.value.trim();
-        if (account.piecesLeft) warnings.push(`${plural(account.piecesLeft, "piece")} left on this bill will not be delivered.`);
+        if (account.piecesLeft) warnings.push(`${quantity(account.count.left)} left on this bill will not be delivered.`);
         if (unbilled.length && !billNo && !needsBillNo) warnings.push(`Not on a bill yet: chalan ${numbers}. Enter a bill no to put it on one.`);
         const hints = [
           unbilled.length && billNo ? `Chalan ${numbers} will be put on bill ${billNo}.` : "",
