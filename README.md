@@ -1,0 +1,77 @@
+# Vanu Electric: Stock Management
+
+A website for Vanu Electric. The first section is **Due delivery**: clients pay an advance, and the
+goods go out later on one or more chalans.
+
+The website runs on GitHub Pages. All entries are kept in your own Google Sheet.
+
+## Setup (once)
+
+### 1. Prepare the Google Sheet
+
+1. Go to <https://sheets.new> and name the new sheet, for example `Vanu Electric Data`.
+2. Open **Extensions > Apps Script**.
+3. Delete the sample code there. Copy everything from `google-apps-script/Code.gs`, paste it in and save (Ctrl+S).
+4. Go back to the Google Sheet and reload the page. After a few seconds a **Vanu Electric** menu appears next to Help.
+5. Choose **Vanu Electric > Set up sheets and password**. Google asks for permission the first time:
+   choose your account. If it says the app is not verified, choose **Advanced > Go to ... (unsafe)**.
+   This is the code you just pasted, and it can only use this one sheet.
+6. If nothing happens after you allow it, choose the menu item once more. Then type a password for the website.
+
+### 2. Publish the backend
+
+1. In Apps Script, choose **Deploy > New deployment**.
+2. Click the gear icon and choose **Web app**.
+3. Set **Execute as** to **Me** and **Who has access** to **Anyone**. The password still protects your data.
+4. Click **Deploy** and copy the **Web app URL**. It ends with `/exec`.
+
+### 3. Connect the website
+
+Open `assets/js/config.js` and paste the link between the quotes:
+
+```js
+API_URL: "https://script.google.com/macros/s/XXXX/exec",
+```
+
+### 4. Put it online
+
+1. Commit and push all the files to the `main` branch.
+2. On GitHub, open the repository, then **Settings > Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`, and save.
+4. After a minute or two the page shows your website link. Open it and sign in with your password.
+
+On a free GitHub account the repository must be public for Pages to work. That is fine: the code has no
+password and no client data in it. Never write the password in any of these files.
+
+## Daily use
+
+| When this happens | Do this |
+| --- | --- |
+| A client pays and will choose products later | **New advance > Open advance** |
+| A client pays for fixed products | **New advance > Against a bill**, then enter the bill no, date and products |
+| A client pays more money | Open the client, then **Add payment** |
+| Goods go out | **Add chalan**. It shows the advance left before and after |
+| Something was typed wrong | Open the client and press **Edit** on that line |
+
+A chalan can go over the advance or the bill. The website warns you but still lets you save it.
+
+## Good to know
+
+- **Undo a mistake:** in the Google Sheet, use **File > Version history**.
+- **Editing the sheet by hand** works, but do not change the ID columns or rename the headings.
+  Press **Refresh** on the website afterwards.
+- **Change the password:** run **Vanu Electric > Set up sheets and password** again. Everyone is signed out.
+- **If `Code.gs` changes later:** paste the new code, then **Deploy > Manage deployments > Edit > Version: New version > Deploy**.
+  The link stays the same.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `index.html` | The page and its top menu |
+| `assets/js/config.js` | Your Google link and currency sign |
+| `assets/js/store.js` | Loads and saves data, works out balances |
+| `assets/js/app.js` | The screens |
+| `assets/js/forms.js` | The entry forms |
+| `assets/js/demo-data.js` | Sample data, used only until `API_URL` is filled in |
+| `google-apps-script/Code.gs` | The backend you paste into Google Sheets |

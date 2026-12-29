@@ -1,0 +1,413 @@
+/**
+ * Vanu Electric: Google Sheets backend.
+ *
+ * Paste this whole file into Extensions > Apps Script of your Google Sheet.
+ * README.md in the website's folder has the full setup steps.
+ *
+ * @OnlyCurrentDoc
+ */
+
+var SESSION_DAYS = 7;
+var MIN_PASSWORD = 8;
+
+// Each tab in the spreadsheet. Columns are found by their heading, so you may
+// reorder columns or add your own, but do not rename these headings.
+var TABLES = {
+  clients: {
+    sheet: 'Clients',
+    cols: { id: 'Client ID', name: 'Client', phone: 'Phone', address: 'Address', note: 'Note' },
+    nums: []
+  },
+  payments: {
+    sheet: 'Payments',
+    cols: {
+      id: 'Payment ID', date: 'Date', client: 'Client', billNo: 'Bill No', cash: 'Cash', card: 'Card',
+      total: 'Total', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
+    },
+    nums: ['cash', 'card', 'total']
+  },
+  bills: {
+    sheet: 'Bills',
+    cols: {
+      id: 'Bill ID', date: 'Bill Date', billNo: 'Bill No', client: 'Client', product: 'Product', pieces: 'Pieces',
+      rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID'
+    },
+    nums: ['pieces', 'rate', 'amount']
+  },
+  chalans: {
+    sheet: 'Deliveries',
+    cols: {
+      id: 'Chalan ID', date: 'Date', chalanNo: 'Chalan No', client: 'Client', billNo: 'Bill No', product: 'Product',
+      pieces: 'Pieces', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
+    },
+    nums: ['pieces', 'rate', 'amount']
+  }
+};
+
+/* ---------- Menu inside Google Sheets ---------- */
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Vanu Electric')
+    .addItem('Set up sheets and password', 'setup')
+    .addToUi();
+}
+
+/** Creates any missing tabs and sets the website password. Safe to run again. */
+function setup() {
+  var ui = SpreadsheetApp.getUi();
+  createSheets_();
+  var answer = ui.prompt(
+    'Website password',
+    'Choose the password for the website (at least ' + MIN_PASSWORD + ' characters). ' +
+    'Changing it signs everyone out.',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (answer.getSelectedButton() !== ui.Button.OK) return;
+  var password = answer.getResponseText().trim();
+  if (password.length < MIN_PASSWORD) {
+    ui.alert('The password was not changed. It needs at least ' + MIN_PASSWORD + ' characters.');
+    return;
+  }
+  setPassword_(password);
+  ui.alert('Done. The sheets are ready and the password is set.');
+}
+
+function createSheets_() {
+  var book = SpreadsheetApp.getActiveSpreadsheet();
+  Object.keys(TABLES).forEach(function (key) {
+    var table = TABLES[key];
+    var headings = Object.keys(table.cols).map(function (c) { return table.cols[c]; });
+    var sheet = book.getSheetByName(table.sheet) || book.insertSheet(table.sheet);
+    if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, headings.length).setValues([headings]).setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    }
+  });
+}
+
+function setPassword_(password) {
+  var salt = Utilities.getUuid();
+  PropertiesService.getScriptProperties().setProperties({
+    SALT: salt,
+    PASSWORD_HASH: sign_(password, salt),
+    SECRET: Utilities.getUuid() + Utilities.getUuid()
+  });
+}
+
+/* ---------- Web app ---------- */
+
+function doGet() {
+  return ContentService.createTextOutput('Vanu Electric backend is running.');
+}
+
+function doPost(e) {
+  var result;
+  try {
+    var request = JSON.parse(e.postData.contents);
+    result = { ok: true, data: handle_(request) };
+  } catch (err) {
+    result = { ok: false, code: err.code || 'ERROR', error: err.message || String(err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handle_(request) {
+  if (request.action === 'login') return login_(request.password);
+  checkToken_(request.token);
+  if (request.action === 'load') return withLock_(readAll_);
+  if (request.action === 'save') return withLock_(function () { return save_(request.records || {}); });
+  if (request.action === 'remove') return withLock_(function () { return remove_(request.type, request.id); });
+  throw fail_('Unknown action.');
+}
+
+function withLock_(work) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) throw fail_('The sheet is busy. Please try again.');
+  try {
+    var result = work();
+    SpreadsheetApp.flush();
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- Sign in ---------- */
+
+function login_(password) {
+  var props = PropertiesService.getScriptProperties();
+  var hash = props.getProperty('PASSWORD_HASH');
+  if (!hash) {
+    throw fail_('No password is set yet. In the Google Sheet, open Vanu Electric > Set up sheets and password.');
+  }
+  if (sign_(String(password || '').trim(), props.getProperty('SALT')) !== hash) {
+    Utilities.sleep(1500); // slows down guessing
+    throw fail_('That password is not right.', 'LOGIN');
+  }
+  var expires = String(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  return { token: expires + '.' + sign_(expires, props.getProperty('SECRET')) };
+}
+
+function checkToken_(token) {
+  var secret = PropertiesService.getScriptProperties().getProperty('SECRET');
+  var parts = String(token || '').split('.');
+  var valid = secret && parts.length === 2 && Number(parts[0]) > Date.now() && sign_(parts[0], secret) === parts[1];
+  if (!valid) throw fail_('Please sign in again.', 'AUTH');
+}
+
+function sign_(text, key) {
+  return Utilities.base64EncodeWebSafe(
+    Utilities.computeHmacSha256Signature(text, key, Utilities.Charset.UTF_8)
+  );
+}
+
+function fail_(message, code) {
+  var err = new Error(message);
+  err.code = code || 'ERROR';
+  return err;
+}
+
+/* ---------- Reading ---------- */
+
+function open_(key) {
+  var table = TABLES[key];
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(table.sheet);
+  if (!sheet) throw fail_('The "' + table.sheet + '" tab is missing. Run Vanu Electric > Set up sheets and password.');
+  var values = sheet.getDataRange().getValues();
+  var headings = values[0].map(function (h) { return String(h).trim(); });
+  var at = {};
+  Object.keys(table.cols).forEach(function (col) {
+    at[col] = headings.indexOf(table.cols[col]);
+    if (at[col] < 0) throw fail_('The "' + table.sheet + '" tab has no "' + table.cols[col] + '" column.');
+  });
+  return { table: table, sheet: sheet, values: values, at: at, width: headings.length };
+}
+
+function rows_(key) {
+  var t = open_(key);
+  var zone = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  return t.values.slice(1).filter(function (row) { return row[t.at.id] !== ''; }).map(function (row) {
+    var record = {};
+    Object.keys(t.at).forEach(function (col) {
+      var value = row[t.at[col]];
+      if (t.table.nums.indexOf(col) >= 0) {
+        record[col] = typeof value === 'number' ? value : Number(String(value).replace(/[^0-9.\-]/g, '')) || 0;
+      } else if (value instanceof Date) {
+        record[col] = Utilities.formatDate(value, zone, 'yyyy-MM-dd');
+      } else {
+        record[col] = String(value);
+      }
+    });
+    return record;
+  });
+}
+
+/** Bills and chalans take one row per product. This joins the rows back into one record. */
+function grouped_(key, fields) {
+  var byId = {};
+  var list = [];
+  rows_(key).forEach(function (row) {
+    var record = byId[row.id];
+    if (!record) {
+      record = byId[row.id] = { id: row.id, items: [] };
+      fields.forEach(function (f) { record[f] = row[f]; });
+      list.push(record);
+    }
+    record.items.push({ product: row.product, pieces: row.pieces, rate: row.rate });
+  });
+  return list;
+}
+
+function readAll_() {
+  return {
+    clients: rows_('clients'),
+    payments: rows_('payments').map(function (p) {
+      return { id: p.id, clientId: p.clientId, billId: p.billId, date: p.date, cash: p.cash, card: p.card, note: p.note };
+    }),
+    bills: grouped_('bills', ['clientId', 'billNo', 'date', 'note']),
+    chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note'])
+  };
+}
+
+/* ---------- Saving ---------- */
+
+/** Adds or replaces records by ID. Everything is checked before anything is written. */
+function save_(records) {
+  var now = readAll_();
+  var clients = (records.clients || []).map(cleanClient_);
+  var bills = (records.bills || []).map(cleanBill_);
+  var payments = (records.payments || []).map(cleanPayment_);
+  var chalans = (records.chalans || []).map(cleanChalan_);
+
+  var clientById = index_(now.clients.concat(clients));
+  var billById = index_(now.bills.concat(bills));
+  bills.concat(payments, chalans).forEach(function (r) {
+    if (!clientById[r.clientId]) throw fail_('That client no longer exists. Refresh the page.');
+    if (r.billId && (!billById[r.billId] || billById[r.billId].clientId !== r.clientId)) {
+      throw fail_('That bill no longer exists. Refresh the page.');
+    }
+  });
+
+  function names(r) {
+    return { client: clientById[r.clientId].name, billNo: r.billId ? billById[r.billId].billNo : '' };
+  }
+  function lines(r) {
+    return r.items.map(function (item) {
+      return merge_(r, names(r), r.billNo ? { billNo: r.billNo } : {}, item, { amount: round_(item.pieces * item.rate) });
+    });
+  }
+
+  clients.forEach(function (c) {
+    put_('clients', c.id, [c]);
+    ['payments', 'bills', 'chalans'].forEach(function (key) { relabel_(key, 'clientId', c.id, 'client', c.name); });
+  });
+  bills.forEach(function (b) {
+    put_('bills', b.id, lines(b));
+    ['payments', 'chalans'].forEach(function (key) { relabel_(key, 'billId', b.id, 'billNo', b.billNo); });
+  });
+  payments.forEach(function (p) { put_('payments', p.id, [merge_(p, names(p), { total: round_(p.cash + p.card) })]); });
+  chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
+
+  SpreadsheetApp.flush();
+  return readAll_();
+}
+
+function remove_(type, id) {
+  if (!TABLES[type]) throw fail_('Unknown record type.');
+  var now = readAll_();
+  function uses(field) {
+    return now.payments.concat(now.chalans, now.bills).some(function (r) { return r[field] === id; });
+  }
+  if (type === 'clients' && uses('clientId')) throw fail_('This client still has entries. Delete those first.');
+  if (type === 'bills' && uses('billId')) throw fail_('This bill still has payments or chalans. Delete those first.');
+  put_(type, id, []);
+  SpreadsheetApp.flush();
+  return readAll_();
+}
+
+/** Writes the new rows first and only then deletes the old ones, so a failure never loses data. */
+function put_(key, id, records) {
+  var t = open_(key);
+  var old = [];
+  t.values.forEach(function (row, i) { if (i > 0 && String(row[t.at.id]) === id) old.push(i + 1); });
+
+  var rows = records.map(function (record, n) {
+    // Keep anything typed in extra columns of a row that is being replaced.
+    var row = old[n] ? t.values[old[n] - 1].slice() : new Array(t.width).fill('');
+    Object.keys(t.at).forEach(function (col) {
+      row[t.at[col]] = record[col] === undefined ? '' : record[col];
+    });
+    return row;
+  });
+
+  if (rows.length && rows.length === old.length && old[old.length - 1] - old[0] === old.length - 1) {
+    write_(t, old[0], rows);
+    return;
+  }
+  if (rows.length) {
+    var start = t.sheet.getLastRow() + 1;
+    var missing = start + rows.length - 1 - t.sheet.getMaxRows();
+    if (missing > 0) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), missing);
+    write_(t, start, rows);
+  }
+  old.reverse().forEach(function (n) { t.sheet.deleteRow(n); });
+}
+
+function write_(t, start, rows) {
+  // Plain text keeps numbers such as chalan 0012 and phone 017... exactly as typed.
+  Object.keys(t.at).forEach(function (col) {
+    var isNumber = t.table.nums.indexOf(col) >= 0;
+    t.sheet.getRange(start, t.at[col] + 1, rows.length, 1).setNumberFormat(isNumber ? '#,##0.##' : '@');
+  });
+  t.sheet.getRange(start, 1, rows.length, t.width).setValues(rows);
+}
+
+/** Keeps the readable Client and Bill No columns right after a rename. */
+function relabel_(key, idCol, id, col, value) {
+  var t = open_(key);
+  t.values.forEach(function (row, i) {
+    if (i > 0 && String(row[t.at[idCol]]) === id && String(row[t.at[col]]) !== value) {
+      t.sheet.getRange(i + 1, t.at[col] + 1).setNumberFormat('@').setValue(value);
+    }
+  });
+}
+
+/* ---------- Checks ---------- */
+
+function cleanClient_(c) {
+  return {
+    id: id_(c.id), name: text_(c.name, 'Client name', true), phone: text_(c.phone),
+    address: text_(c.address), note: text_(c.note)
+  };
+}
+
+function cleanPayment_(p) {
+  var cash = number_(p.cash, 'Cash');
+  var card = number_(p.card, 'Card');
+  if (cash + card <= 0) throw fail_('Enter a cash or card amount.');
+  return {
+    id: id_(p.id), clientId: id_(p.clientId), billId: p.billId ? id_(p.billId) : '',
+    date: date_(p.date), cash: cash, card: card, note: text_(p.note)
+  };
+}
+
+function cleanBill_(b) {
+  return {
+    id: id_(b.id), clientId: id_(b.clientId), billNo: text_(b.billNo, 'Bill no', true),
+    date: date_(b.date), note: text_(b.note), items: items_(b.items)
+  };
+}
+
+function cleanChalan_(c) {
+  return {
+    id: id_(c.id), clientId: id_(c.clientId), billId: c.billId ? id_(c.billId) : '',
+    chalanNo: text_(c.chalanNo, 'Chalan no', true), date: date_(c.date), note: text_(c.note), items: items_(c.items)
+  };
+}
+
+function items_(items) {
+  if (!Array.isArray(items) || !items.length) throw fail_('Add at least one product.');
+  return items.map(function (item) {
+    var pieces = number_(item.pieces, 'Pieces');
+    if (pieces <= 0) throw fail_('Pieces must be more than zero.');
+    return { product: text_(item.product, 'Product', true), pieces: pieces, rate: number_(item.rate, 'Rate') };
+  });
+}
+
+function id_(value) {
+  if (!/^[A-Za-z0-9-]{6,64}$/.test(String(value || ''))) throw fail_('A record has no valid ID.');
+  return String(value);
+}
+
+function text_(value, label, required) {
+  // A leading "=" would become a live formula in the sheet, so it is removed.
+  var text = String(value === undefined || value === null ? '' : value).replace(/^[\s=]+/, '').trim().slice(0, 500);
+  if (required && !text) throw fail_(label + ' is required.');
+  return text;
+}
+
+function number_(value, label) {
+  var n = Number(value || 0);
+  if (!isFinite(n) || n < 0) throw fail_(label + ' must be a number, zero or more.');
+  return round_(n);
+}
+
+function date_(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) throw fail_('Choose a date.');
+  return String(value);
+}
+
+function round_(n) {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function index_(list) {
+  var byId = {};
+  list.forEach(function (r) { byId[r.id] = r; });
+  return byId;
+}
+
+function merge_() {
+  return Object.assign.apply(null, [{}].concat(Array.prototype.slice.call(arguments)));
+}

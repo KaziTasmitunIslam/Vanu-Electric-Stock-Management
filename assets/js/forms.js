@@ -1,0 +1,505 @@
+// The entry forms: advance, payment, chalan, bill and client.
+(function () {
+  "use strict";
+
+  const { $, $$, esc, num, money, date, today, readNumber, toast, ask } = window.UI;
+  const Store = window.Store;
+  const dialog = $("#form-dialog");
+
+  let dirty = false;
+  let busy = false;
+
+  async function close() {
+    if (busy) return;
+    if (dirty && !(await ask("Close without saving what you typed?", "Close without saving"))) return;
+    dirty = false;
+    dialog.close();
+  }
+
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
+  // Some browsers close on a second Escape press even when cancel is prevented.
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.preventDefault(); close(); }
+  });
+
+  /* ---------- Building blocks ---------- */
+
+  function field(name, label, value = "", options = {}) {
+    const { type = "text", hint = "", list = "", required = false, wide = false, number = false, max = "" } = options;
+    return `<label class="field ${wide ? "wide" : ""}">
+      <span>${esc(label)}${required ? "" : ' <i>optional</i>'}</span>
+      <input name="${name}" type="${type}" value="${esc(value)}" autocomplete="off"
+        ${list ? `list="${list}"` : ""} ${number ? 'inputmode="decimal"' : ""} ${max ? `max="${max}"` : ""}>
+      ${hint ? `<small>${esc(hint)}</small>` : ""}
+    </label>`;
+  }
+
+  const amounts = (payment = {}) => `
+    <label class="field"><span>Cash</span>
+      <input name="cash" inputmode="decimal" autocomplete="off" value="${esc(payment.cash || "")}" placeholder="0"></label>
+    <label class="field"><span>Card</span>
+      <input name="card" inputmode="decimal" autocomplete="off" value="${esc(payment.card || "")}" placeholder="0"></label>`;
+
+  const line = (item = {}) => `<div class="line" role="group" aria-label="Product line">
+      <input class="l-product" aria-label="Product" list="product-list" autocomplete="off" placeholder="Product" value="${esc(item.product || "")}">
+      <input class="l-pieces" aria-label="Pieces" inputmode="decimal" autocomplete="off" placeholder="Pieces" value="${esc(item.pieces ?? "")}">
+      <input class="l-rate" aria-label="Rate per piece" inputmode="decimal" autocomplete="off" placeholder="Rate" value="${esc(item.rate ?? "")}">
+      <output class="l-amount">–</output>
+      <button type="button" class="icon-btn" data-line="remove" aria-label="Remove this product">×</button>
+    </div>`;
+
+  const lines = (items) => `<fieldset class="lines wide">
+      <legend>Products</legend>
+      <div class="line line-head" aria-hidden="true"><span>Product</span><span>Pieces</span><span>Rate</span><span>Amount</span><span></span></div>
+      <div class="line-rows">${(items.length ? items : [{}]).map(line).join("")}</div>
+      <div class="line-tools">
+        <button type="button" class="btn small" data-line="add">Add product</button>
+        <button type="button" class="btn small" data-line="fill" hidden>Fill what is left on the bill</button>
+      </div>
+    </fieldset>`;
+
+  const accountName = (account) => account.bill
+    ? `Bill ${account.bill.billNo}, ${date(account.bill.date)}`
+    : "Open advance (no bill)";
+
+  function accountField(client, billId) {
+    const options = [{ id: "", bill: null }, ...(client ? client.accounts.filter((a) => a.bill) : [])];
+    return `<label class="field"><span>Against</span><select name="billId">
+      ${options.map((a) => `<option value="${esc(a.id)}" ${a.id === (billId || "") ? "selected" : ""}>${esc(accountName(a))}</option>`).join("")}
+    </select></label>`;
+  }
+
+  /* ---------- Reading and checking ---------- */
+
+  class Problem extends Error {
+    constructor(message, input) { super(message); this.input = input; }
+  }
+
+  function text(form, name, label) {
+    const input = form.elements[name];
+    const value = input.value.trim();
+    if (label && !value) throw new Problem(`${label} is required.`, input);
+    return value;
+  }
+
+  function amount(input, label) {
+    const value = readNumber(input.value);
+    if (Number.isNaN(value)) throw new Problem(`${label} must be a number.`, input);
+    return Store.round(value || 0);
+  }
+
+  function readPayment(form) {
+    const cash = amount(form.elements.cash, "Cash");
+    const card = amount(form.elements.card, "Card");
+    if (cash + card <= 0) throw new Problem("Enter the amount received in cash, card or both.", form.elements.cash);
+    return { cash, card };
+  }
+
+  function readItems(form) {
+    const items = [];
+    for (const row of $$(".line-rows .line", form)) {
+      const [product, pieces, rate] = $$("input", row);
+      if (![product, pieces, rate].some((i) => i.value.trim())) continue;
+      if (!product.value.trim()) throw new Problem("Enter the product name.", product);
+      const count = amount(pieces, "Pieces");
+      if (count <= 0) throw new Problem(`Enter the pieces for ${product.value.trim()}.`, pieces);
+      if (!rate.value.trim()) throw new Problem(`Enter the rate for ${product.value.trim()}.`, rate);
+      items.push({ product: product.value.trim(), pieces: count, rate: amount(rate, "Rate") });
+    }
+    if (!items.length) throw new Problem("Add at least one product.", $(".l-product", form));
+    return items;
+  }
+
+  function readBillItems(form) {
+    const items = readItems(form);
+    const seen = new Set();
+    items.forEach((item) => {
+      if (seen.has(Store.key(item.product))) throw new Problem(`${item.product} is on the bill twice. Put it on one line.`);
+      seen.add(Store.key(item.product));
+    });
+    return items;
+  }
+
+  // Item lines as typed so far, for the live totals.
+  const draftItems = (form) => $$(".line-rows .line", form).map((row) => ({
+    product: $(".l-product", row).value.trim(),
+    pieces: readNumber($(".l-pieces", row).value) || 0,
+    rate: readNumber($(".l-rate", row).value) || 0
+  }));
+
+  /* ---------- The dialog ---------- */
+
+  function open({ title, body, submit = "Save", onRemove, removeText, setup, live, save }) {
+    dialog.innerHTML = `<form novalidate>
+      <header><h2 id="form-title">${esc(title)}</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">×</button></header>
+      <div class="form-body">${body}</div>
+      <div class="live" aria-live="polite"></div>
+      <p class="error" role="alert" hidden></p>
+      <footer>
+        ${onRemove ? `<button type="button" class="btn text-danger" data-remove>Delete</button>` : ""}
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn primary">${esc(submit)}</button>
+      </footer></form>`;
+    const form = $("form", dialog);
+    const error = $(".error", form);
+    dirty = false;
+
+    const refresh = () => {
+      $$(".line-rows .line", form).forEach((row, i) => {
+        const item = draftItems(form)[i];
+        $(".l-amount", row).textContent = item.pieces && item.rate ? money(Store.round(item.pieces * item.rate)) : "–";
+      });
+      $(".live", form).innerHTML = live ? live(form) : "";
+    };
+
+    async function run(work, message) {
+      busy = true;
+      error.hidden = true;
+      const buttons = $$("button", form);
+      const main = $("[type=submit]", form);
+      buttons.forEach((b) => { b.disabled = true; });
+      main.textContent = "Saving…";
+      try {
+        const next = await work();
+        dirty = false;
+        dialog.close();
+        toast(message);
+        window.App.render(next);
+      } catch (err) {
+        if (err.code === "AUTH") {
+          dialog.close();
+          window.App.render();
+          toast("Your sign-in has expired. Please sign in and enter it again.");
+          return;
+        }
+        error.textContent = err.message;
+        error.hidden = false;
+      } finally {
+        busy = false;
+        buttons.forEach((b) => { b.disabled = false; });
+        main.textContent = submit;
+      }
+    }
+
+    form.addEventListener("input", () => { dirty = true; error.hidden = true; refresh(); });
+    form.addEventListener("change", refresh);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (busy) return;
+      let job;
+      try {
+        job = save(form);
+      } catch (err) {
+        if (!(err instanceof Problem)) throw err;
+        error.textContent = err.message;
+        error.hidden = false;
+        if (err.input) err.input.focus();
+        return;
+      }
+      run(async () => { await Store.save(job.records); return job.go; }, job.message);
+    });
+    form.addEventListener("click", async (event) => {
+      const target = event.target.closest("button");
+      if (!target) return;
+      if (target.dataset.close !== undefined) close();
+      if (target.dataset.remove !== undefined && await ask(removeText, "Delete")) {
+        run(async () => { await Store.remove(onRemove.type, onRemove.id); return onRemove.go; }, "Deleted");
+      }
+      if (target.dataset.line === "add") {
+        $(".line-rows", form).insertAdjacentHTML("beforeend", line());
+        $(".line-rows .line:last-child .l-product", form).focus();
+      }
+      if (target.dataset.line === "remove") {
+        const rows = $$(".line-rows .line", form);
+        if (rows.length > 1) target.closest(".line").remove();
+        else $$("input", rows[0]).forEach((i) => { i.value = ""; });
+        dirty = true;
+        refresh();
+      }
+    });
+
+    if (setup) setup(form, refresh);
+    refresh();
+    dialog.showModal();
+    const first = $$("input:not([type=radio]), select", form).find((i) => !i.value && i.offsetParent);
+    if (first) first.focus();
+  }
+
+  // Suggests a rate when a product is chosen, without replacing one that was typed.
+  function suggestRates(form, context) {
+    form.addEventListener("change", (event) => {
+      if (!event.target.classList.contains("l-product")) return;
+      const rate = $(".l-rate", event.target.closest(".line"));
+      if (rate.value && !rate.dataset.suggested) return;
+      const { client, account } = context();
+      const found = Store.rateFor(event.target.value, client, account);
+      rate.value = found ?? "";
+      rate.dataset.suggested = found === null ? "" : "yes";
+      form.dispatchEvent(new Event("input"));
+    });
+    form.addEventListener("input", (event) => {
+      if (event.target.classList && event.target.classList.contains("l-rate")) event.target.dataset.suggested = "";
+    });
+  }
+
+  function requireClient(form) {
+    const name = text(form, "client", "Client");
+    const client = Store.clientByName(name);
+    if (!client) throw new Problem(`No client is called "${name}". Choose one from the list, or use New advance.`, form.elements.client);
+    return client;
+  }
+
+  /* ---------- New advance ---------- */
+
+  function advance({ clientId } = {}) {
+    const known = clientId ? Store.client(clientId) : null;
+    const ids = { client: Store.newId(), bill: Store.newId(), payment: Store.newId() };
+    const type = (form) => form.elements.kind.value;
+
+    open({
+      title: known ? `New advance from ${known.name}` : "New advance",
+      submit: "Save advance",
+      body: `
+        ${known ? `<input type="hidden" name="client" value="${esc(known.name)}">` : `
+          ${field("client", "Client", "", { list: "client-list", required: true, wide: true })}
+          <div class="pair wide" data-new-client>
+            ${field("phone", "Phone")}${field("address", "Address")}
+          </div>`}
+        <fieldset class="choice wide"><legend>What did they pay for?</legend>
+          <label><input type="radio" name="kind" value="open" checked>
+            <span><b>Open advance</b>They choose the products later</span></label>
+          <label><input type="radio" name="kind" value="bill">
+            <span><b>Against a bill</b>Products and amounts are fixed now</span></label>
+        </fieldset>
+        <div class="bill-part wide">
+          <div class="pair">${field("billNo", "Bill no", "", { required: true })}
+          ${field("billDate", "Bill date", today(), { type: "date", required: true })}</div>
+          ${lines([])}
+        </div>
+        ${field("date", "Date received", today(), { type: "date", required: true })}
+        <div class="pair">${amounts()}</div>
+        ${field("note", "Note", "", { wide: true })}`,
+      setup(form) {
+        suggestRates(form, () => ({ client: known || Store.clientByName(form.elements.client.value) }));
+      },
+      live(form) {
+        const bill = type(form) === "bill";
+        $(".bill-part", form).hidden = !bill;
+        const match = known || Store.clientByName(form.elements.client.value);
+        const extra = $("[data-new-client]", form);
+        if (extra) extra.hidden = Boolean(match);
+        const received = (readNumber(form.elements.cash.value) || 0) + (readNumber(form.elements.card.value) || 0);
+        const total = Store.amountOf({ items: draftItems(form) });
+        return `<dl>
+          ${bill ? `<div><dt>Bill total</dt><dd>${money(total)}</dd></div>` : ""}
+          <div><dt>Advance received</dt><dd>${money(Store.round(received))}</dd></div>
+          ${bill && total > received ? `<div><dt>Unpaid on this bill</dt><dd>${money(Store.round(total - received))}</dd></div>` : ""}
+        </dl>${!known && match ? `<p class="hint">${esc(match.name)} is already a client. This will be added to their account.</p>` : ""}`;
+      },
+      save(form) {
+        const name = text(form, "client", "Client");
+        const existing = known || Store.clientByName(name);
+        const client = existing || {
+          id: ids.client, name, phone: text(form, "phone"), address: text(form, "address"), note: ""
+        };
+        const records = { clients: existing ? [] : [client], bills: [], payments: [] };
+        const note = text(form, "note");
+        if (type(form) === "bill") {
+          const billNo = text(form, "billNo", "Bill no");
+          records.bills.push({
+            id: ids.bill, clientId: client.id, billNo, date: text(form, "billDate", "Bill date"), note: "",
+            items: readBillItems(form)
+          });
+        }
+        records.payments.push({
+          id: ids.payment, clientId: client.id, billId: records.bills.length ? ids.bill : "",
+          date: text(form, "date", "Date received"), ...readPayment(form), note
+        });
+        return { records, message: "Advance saved", go: `#/due-delivery/${client.id}` };
+      }
+    });
+  }
+
+  /* ---------- Payment ---------- */
+
+  function payment({ clientId, billId = "", id }) {
+    const old = id ? Store.data.payments.find((p) => p.id === id) : null;
+    const client = Store.client(clientId);
+    const recordId = id || Store.newId();
+    open({
+      title: old ? "Edit payment" : `Add payment from ${client.name}`,
+      submit: "Save payment",
+      body: `${accountField(client, old ? old.billId : billId)}
+        ${field("date", "Date received", old ? old.date : today(), { type: "date", required: true })}
+        <div class="pair wide">${amounts(old || {})}</div>
+        ${field("note", "Note", old ? old.note : "", { wide: true })}`,
+      onRemove: old && { type: "payments", id },
+      removeText: old && `Delete the payment of ${money(Store.paidOf(old))} on ${date(old.date)}?`,
+      live(form) {
+        const total = (readNumber(form.elements.cash.value) || 0) + (readNumber(form.elements.card.value) || 0);
+        return `<dl><div><dt>Total received</dt><dd>${money(Store.round(total))}</dd></div></dl>`;
+      },
+      save: (form) => ({
+        records: { payments: [{
+          id: recordId, clientId, billId: form.elements.billId.value,
+          date: text(form, "date", "Date received"), ...readPayment(form), note: text(form, "note")
+        }] },
+        message: "Payment saved"
+      })
+    });
+  }
+
+  /* ---------- Chalan ---------- */
+
+  function chalan({ clientId, billId = "", id } = {}) {
+    const old = id ? Store.data.chalans.find((c) => c.id === id) : null;
+    const fixed = clientId ? Store.client(clientId) : null;
+    const recordId = id || Store.newId();
+
+    // With no bill named, start on the account that still has something to deliver.
+    const pick = (client) => {
+      const waiting = client.accounts.filter((a) => a.open);
+      return waiting.length === 1 ? waiting[0].id : "";
+    };
+    const current = (form) => fixed || Store.clientByName(form.elements.client.value);
+    const account = (form) => {
+      const client = current(form);
+      return client && client.accounts.find((a) => a.id === form.elements.billId.value);
+    };
+
+    open({
+      title: old ? `Edit chalan ${old.chalanNo}` : fixed ? `Add chalan for ${fixed.name}` : "Add chalan",
+      submit: "Save chalan",
+      body: `
+        ${fixed ? "" : field("client", "Client", "", { list: "client-list", required: true, wide: true })}
+        <div class="wide" data-account>${accountField(fixed, old ? old.billId : billId || (fixed ? pick(fixed) : ""))}</div>
+        ${field("chalanNo", "Chalan no", old ? old.chalanNo : "", { required: true })}
+        ${field("date", "Delivery date", old ? old.date : today(), { type: "date", required: true })}
+        ${lines(old ? old.items : [])}
+        ${field("note", "Note", old ? old.note : "", { wide: true })}`,
+      onRemove: old && { type: "chalans", id },
+      removeText: old && `Delete chalan ${old.chalanNo} of ${money(Store.amountOf(old))}?`,
+      setup(form, refresh) {
+        suggestRates(form, () => ({ client: current(form), account: account(form) }));
+        if (!fixed) {
+          let shown = null;
+          form.elements.client.addEventListener("input", () => {
+            const client = current(form) || null;
+            if (client === shown) return;
+            shown = client;
+            $("[data-account]", form).innerHTML = accountField(client, client ? pick(client) : "");
+          });
+        }
+        $("[data-line=fill]", form).addEventListener("click", () => {
+          const left = account(form).items.filter((i) => i.left > 0);
+          $(".line-rows", form).innerHTML = left.map((i) => line({ product: i.product, pieces: i.left, rate: i.rate })).join("");
+          dirty = true;
+          refresh();
+        });
+      },
+      live(form) {
+        const chosen = account(form);
+        const items = draftItems(form);
+        const total = Store.amountOf({ items });
+        const sameAccount = old && chosen && old.billId === chosen.id;
+        const before = Store.round((chosen ? chosen.balance : 0) + (sameAccount ? Store.amountOf(old) : 0));
+        const after = Store.round(before - total);
+        $("[data-line=fill]", form).hidden = !(chosen && chosen.items.some((i) => i.left > 0));
+
+        const warnings = [];
+        if (current(form) && total > 0 && after < 0) warnings.push(`This is ${money(-after)} more than the advance left.`);
+        if (chosen && chosen.bill) {
+          const typed = new Map();
+          items.filter((i) => i.product).forEach((i) => {
+            const k = Store.key(i.product);
+            typed.set(k, { product: i.product, pieces: Store.round((typed.get(k)?.pieces || 0) + i.pieces) });
+          });
+          typed.forEach((entry, k) => {
+            const onBill = chosen.items.find((i) => Store.key(i.product) === k);
+            if (!onBill) { warnings.push(`${entry.product} is not on bill ${chosen.bill.billNo}.`); return; }
+            const back = sameAccount ? Store.sum(old.items.filter((i) => Store.key(i.product) === k), (i) => i.pieces) : 0;
+            const left = Store.round(onBill.pieces - onBill.done + back);
+            if (entry.pieces > left) warnings.push(`${entry.product}: only ${num(Math.max(0, left))} left on the bill.`);
+          });
+        }
+        const no = Store.key(form.elements.chalanNo.value);
+        const twin = no && Store.data.chalans.find((c) => c.id !== recordId && Store.key(c.chalanNo) === no);
+        if (twin) {
+          const owner = Store.client(twin.clientId);
+          warnings.push(`Chalan ${twin.chalanNo} is already used${owner ? ` for ${owner.name}` : ""} on ${date(twin.date)}.`);
+        }
+        return `<dl>
+          <div><dt>Advance left before</dt><dd>${current(form) ? money(before) : "–"}</dd></div>
+          <div><dt>This chalan</dt><dd>${money(total)}</dd></div>
+          <div><dt>Advance left after</dt><dd class="${after < 0 && current(form) ? "bad" : ""}">${current(form) ? money(after) : "–"}</dd></div>
+        </dl>${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+      },
+      save(form) {
+        const client = fixed || requireClient(form);
+        return {
+          records: { chalans: [{
+            id: recordId, clientId: client.id, billId: form.elements.billId.value,
+            chalanNo: text(form, "chalanNo", "Chalan no"), date: text(form, "date", "Delivery date"),
+            items: readItems(form), note: text(form, "note")
+          }] },
+          message: "Chalan saved",
+          go: `#/due-delivery/${client.id}`
+        };
+      }
+    });
+  }
+
+  /* ---------- Bill and client ---------- */
+
+  function bill({ clientId, id }) {
+    const old = Store.data.bills.find((b) => b.id === id);
+    open({
+      title: `Edit bill ${old.billNo}`,
+      submit: "Save bill",
+      body: `${field("billNo", "Bill no", old.billNo, { required: true })}
+        ${field("date", "Bill date", old.date, { type: "date", required: true })}
+        ${lines(old.items)}
+        ${field("note", "Note", old.note, { wide: true })}`,
+      onRemove: { type: "bills", id },
+      removeText: `Delete bill ${old.billNo}? Its payments and chalans must be deleted first.`,
+      live: (form) => `<dl><div><dt>Bill total</dt><dd>${money(Store.amountOf({ items: draftItems(form) }))}</dd></div></dl>`,
+      save: (form) => ({
+        records: { bills: [{
+          id, clientId, billNo: text(form, "billNo", "Bill no"), date: text(form, "date", "Bill date"),
+          items: readBillItems(form), note: text(form, "note")
+        }] },
+        message: "Bill saved"
+      })
+    });
+  }
+
+  function client({ clientId }) {
+    const old = Store.client(clientId);
+    open({
+      title: "Edit client",
+      submit: "Save client",
+      body: `${field("name", "Client", old.name, { required: true, wide: true })}
+        ${field("phone", "Phone", old.phone)}${field("address", "Address", old.address)}
+        ${field("note", "Note", old.note, { wide: true })}`,
+      onRemove: { type: "clients", id: clientId, go: "#/due-delivery" },
+      removeText: old.entries
+        ? `${old.name} still has ${old.entries} entries. Delete those first, then delete the client.`
+        : `Delete ${old.name}?`,
+      save(form) {
+        const name = text(form, "name", "Client");
+        const twin = Store.clientByName(name);
+        if (twin && twin.id !== clientId) throw new Problem("Another client already has this name.", form.elements.name);
+        return {
+          records: { clients: [{
+            id: clientId, name, phone: text(form, "phone"), address: text(form, "address"), note: text(form, "note")
+          }] },
+          message: "Client saved"
+        };
+      }
+    });
+  }
+
+  window.Forms = { advance, payment, chalan, bill, client };
+})();

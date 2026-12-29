@@ -1,0 +1,298 @@
+// Screens: sign in, the Due delivery list and one client's account.
+(function () {
+  "use strict";
+
+  const { $, esc, num, money, date, today, plural, toast } = window.UI;
+  const Store = window.Store;
+  const view = $("#view");
+
+  const list = { search: "", filter: "due" };
+  let state = "loading"; // loading, ready or failed
+  let failure = "";
+
+  const FILTERS = {
+    due: ["To deliver", (c) => c.open],
+    over: ["Over advance", (c) => c.over > 0],
+    done: ["Complete", (c) => !c.open && !c.over],
+    all: ["All clients", () => true]
+  };
+
+  const button = (label, act, data = {}, style = "") =>
+    `<button type="button" class="btn ${style}" data-act="${act}" ${Object.entries(data)
+      .map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${label}</button>`;
+
+  /* ---------- The advance bar: each chalan takes its share of the advance ---------- */
+
+  function advanceBar(account) {
+    const scale = Math.max(account.paid, account.delivered);
+    if (!scale) return "";
+    let used = 0;
+    const parts = account.chalans.map((c) => {
+      const value = Store.amountOf(c);
+      const inside = Math.max(0, Math.min(value, account.paid - used));
+      used += value;
+      const tip = esc(`Chalan ${c.chalanNo}, ${date(c.date)}: ${money(value)}`);
+      const part = (amount, style) => amount > 0
+        ? `<i class="${style}" style="width:${(amount / scale) * 100}%" title="${tip}"></i>` : "";
+      return part(inside, "") + part(value - inside, "beyond");
+    }).join("");
+    const label = `${money(account.delivered)} delivered from an advance of ${money(account.paid)}`;
+    return `<div class="advance-bar" role="img" aria-label="${esc(label)}">${parts}</div>`;
+  }
+
+  /* ---------- List ---------- */
+
+  function listRows() {
+    const words = Store.key(list.search);
+    const found = Store.clients.filter(FILTERS[list.filter][1]).filter((c) => !words || [
+      c.name, c.phone, c.address,
+      ...c.accounts.map((a) => (a.bill ? a.bill.billNo : "")),
+      ...c.accounts.flatMap((a) => a.chalans.map((x) => x.chalanNo))
+    ].some((value) => Store.key(value).includes(words)));
+
+    if (!found.length) {
+      const message = !Store.clients.length
+        ? "No clients yet. Use New advance when a client pays you, and their account starts here."
+        : words ? "No client, phone, bill or chalan matches your search in this list." : "No clients in this list.";
+      return `<p class="empty">${message}</p>`;
+    }
+    return `<table class="clients">
+      <thead><tr><th>Client</th><th>Last delivery</th><th class="n">Advance</th><th class="n">Delivered</th>
+        <th class="n">Still to deliver</th><th><span class="sr">Action</span></th></tr></thead>
+      <tbody>${found.sort((a, b) => b.due - a.due).map((c) => {
+        const bills = c.accounts.filter((a) => a.bill).map((a) => a.bill.billNo);
+        const kinds = [c.accounts.some((a) => !a.bill) ? "Open advance" : "", bills.length ? `Bill ${bills.join(", ")}` : ""];
+        const share = c.paid ? Math.min(100, (c.delivered / c.paid) * 100) : 0;
+        return `<tr>
+          <td class="who"><a href="#/due-delivery/${esc(c.id)}">${esc(c.name)}</a>
+            <small>${esc(kinds.filter(Boolean).join(" · "))}</small></td>
+          <td class="last" data-label="Last delivery">${c.lastDelivery ? date(c.lastDelivery) : "–"}</td>
+          <td class="n" data-label="Advance">${money(c.paid)}</td>
+          <td class="n" data-label="Delivered">${money(c.delivered)}
+            <span class="mini" aria-hidden="true"><i style="width:${share}%"></i></span></td>
+          <td class="n key">${money(c.due)}${c.over ? `<small class="bad">${money(c.over)} over advance</small>` : ""}</td>
+          <td class="act">${button("Add chalan", "chalan", { client: c.id }, "small")}</td>
+        </tr>`;
+      }).join("")}</tbody></table>`;
+  }
+
+  function listView() {
+    const total = (pick) => Store.sum(Store.clients, pick);
+    const waiting = Store.clients.filter(FILTERS.due[1]).length;
+    const over = total((c) => c.over);
+    return `
+      <div class="title-row">
+        <div><h1>Due delivery</h1>
+          <p>${waiting ? `${plural(waiting, "client")} waiting for goods` : "Nothing is waiting to be delivered"}</p></div>
+        <div class="actions">${button("Add chalan", "chalan")}${button("New advance", "advance", {}, "primary")}</div>
+      </div>
+      <dl class="figures">
+        <div class="lead"><dt>Still to deliver</dt><dd>${money(total((c) => c.due))}</dd></div>
+        <div><dt>Advance received</dt><dd>${money(total((c) => c.paid))}</dd></div>
+        <div><dt>Delivered</dt><dd>${money(total((c) => c.delivered))}</dd></div>
+        <div><dt>Delivered over advance</dt><dd class="${over ? "bad" : ""}">${money(over)}</dd></div>
+      </dl>
+      <section class="panel">
+        <div class="toolbar">
+          <div class="tabs" role="group" aria-label="Show">${Object.entries(FILTERS).map(([id, [label, test]]) =>
+            `<button type="button" data-filter="${id}" aria-pressed="${id === list.filter}">${label}
+              <span>${Store.clients.filter(test).length}</span></button>`).join("")}</div>
+          <input type="search" id="search" aria-label="Search client, phone, bill or chalan"
+            placeholder="Search client, phone, bill or chalan" value="${esc(list.search)}">
+        </div>
+        <div id="rows">${listRows()}</div>
+      </section>`;
+  }
+
+  /* ---------- One client ---------- */
+
+  function ledger(account) {
+    if (!account.ledger.length) return `<p class="empty">No payments or deliveries yet.</p>`;
+    const rows = account.ledger.map(({ payment, chalan, balance }) => {
+      const left = `<td class="n key ${balance < 0 ? "bad" : ""}">${money(balance)}</td>`;
+      const note = (text) => (text ? `<small>${esc(text)}</small>` : "");
+      if (payment) {
+        const how = [payment.cash ? `cash ${money(payment.cash)}` : "", payment.card ? `card ${money(payment.card)}` : ""];
+        return `<tbody class="in"><tr>
+          <td>${date(payment.date)}</td><td colspan="5">Advance received: ${how.filter(Boolean).join(" + ")}${note(payment.note)}</td>
+          <td class="n plus">+${money(Store.paidOf(payment))}</td>${left}
+          <td class="act">${button("Edit", "payment", { id: payment.id }, "link")}</td></tr></tbody>`;
+      }
+      return `<tbody>${chalan.items.map((item, i) => {
+        const last = i === chalan.items.length - 1;
+        return `<tr>
+          <td>${i ? "" : date(chalan.date)}</td>
+          <td>${i ? "" : esc(chalan.chalanNo)}</td>
+          <td>${esc(item.product)}${last ? note(chalan.note) : ""}</td>
+          <td class="n">${num(item.pieces)}</td><td class="n">${money(item.rate)}</td>
+          <td class="n">${money(Store.round(item.pieces * item.rate))}</td>
+          ${last ? `<td class="n">−${money(Store.amountOf(chalan))}</td>${left}` : "<td></td><td></td>"}
+          <td class="act">${i ? "" : button("Edit", "chalan", { id: chalan.id }, "link")}</td></tr>`;
+      }).join("")}</tbody>`;
+    }).join("");
+    return `<div class="scroll" tabindex="0" role="region" aria-label="Payments and deliveries"><table class="ledger">
+      <thead><tr><th>Date</th><th>Chalan no</th><th>Product</th><th class="n">Pieces</th><th class="n">Rate</th>
+        <th class="n">Amount</th><th class="n">Total</th><th class="n">Advance left</th><th><span class="sr">Action</span></th></tr></thead>
+      ${rows}</table></div>`;
+  }
+
+  const billItems = (account) => `<h3>Products on this bill</h3>
+    <div class="scroll" tabindex="0" role="region" aria-label="Products on this bill"><table class="bill-items">
+    <thead><tr><th>Product</th><th class="n">Rate</th><th class="n">Ordered</th><th class="n">Delivered</th><th class="n">Left</th></tr></thead>
+    <tbody>${account.items.map((i) => `<tr><td>${esc(i.product)}</td><td class="n">${money(i.rate)}</td>
+      <td class="n">${num(i.pieces)}</td><td class="n">${num(i.done)}</td><td class="n key">${num(i.left)}</td></tr>`).join("")}</tbody>
+    </table></div><h3>Payments and deliveries</h3>`;
+
+  function accountView(account) {
+    const { bill } = account;
+    const unpaid = bill ? Math.max(0, Store.round(account.billTotal - account.paid)) : 0;
+    const status = account.over ? ["over", "Over advance"] : account.open ? ["due", "To deliver"] : account.paid || bill ? ["done", "Complete"] : null;
+    return `<section class="panel account">
+      <div class="account-head">
+        <div><h2>${bill ? `Bill ${esc(bill.billNo)}` : "Open advance"}
+            ${status ? `<span class="status ${status[0]}">${status[1]}</span>` : ""}</h2>
+          <p>${bill ? `Dated ${date(bill.date)}${bill.note ? `. ${esc(bill.note)}` : ""}` : "The client chooses products as they go"}</p></div>
+        <div class="actions">
+          ${bill ? button("Edit bill", "bill", { id: bill.id }, "small") : ""}
+          ${button("Add payment", "payment", { bill: account.id }, "small")}
+          ${button("Add chalan", "chalan", { bill: account.id }, "small")}
+        </div>
+      </div>
+      <dl class="account-figures">
+        ${bill ? `<div><dt>Bill total</dt><dd>${money(account.billTotal)}</dd></div>` : ""}
+        <div><dt>Advance</dt><dd>${money(account.paid)}</dd></div>
+        <div><dt>Delivered</dt><dd>${money(account.delivered)}</dd></div>
+        <div><dt>${account.over ? "Over advance" : "Still to deliver"}</dt>
+          <dd class="${account.over ? "bad" : ""}">${money(account.over || account.due)}</dd></div>
+        ${unpaid ? `<div><dt>Unpaid on this bill</dt><dd>${money(unpaid)}</dd></div>` : ""}
+      </dl>
+      ${advanceBar(account)}
+      ${bill ? billItems(account) : ""}
+      ${ledger(account)}
+    </section>`;
+  }
+
+  function clientView(client) {
+    const contact = [client.phone, client.address, client.note].filter(Boolean).map(esc).join(" · ");
+    return `
+      <a class="back" href="#/due-delivery">All clients</a>
+      <div class="title-row">
+        <div><h1>${esc(client.name)}</h1><p>${contact || "No phone or address saved"}</p></div>
+        <div class="actions">
+          ${button("Edit client", "client")}${button("Print", "print")}
+          ${button("New advance", "advance")}${button("Add chalan", "chalan", {}, "primary")}
+        </div>
+      </div>
+      <p class="print-only">Vanu Electric. Client account printed on ${date(today())}.</p>
+      ${client.accounts.length > 1 ? `<dl class="figures three">
+        <div class="lead"><dt>Still to deliver</dt><dd>${money(client.due)}</dd></div>
+        <div><dt>Advance received</dt><dd>${money(client.paid)}</dd></div>
+        <div><dt>Delivered</dt><dd>${money(client.delivered)}</dd></div></dl>` : ""}
+      ${client.accounts.map(accountView).join("")}`;
+  }
+
+  /* ---------- Sign in, loading and errors ---------- */
+
+  const loginView = () => `<form class="login panel" id="login">
+      <h1>Sign in</h1>
+      <label class="field"><span>Password</span><input type="password" name="password" autocomplete="current-password" autofocus></label>
+      <p class="error" role="alert" hidden></p>
+      <button class="btn primary">Sign in</button>
+    </form>`;
+
+  const loadingView = () => `<div class="title-row"><div><h1>Due delivery</h1><p>Loading from Google Sheets…</p></div></div>
+    <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
+
+  const failedView = () => `<div class="title-row"><div><h1>Due delivery</h1></div></div>
+    <div class="panel failed"><p>${esc(failure)}</p>${button("Try again", "refresh")}</div>`;
+
+  /* ---------- Rendering ---------- */
+
+  const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
+
+  function render(go) {
+    if (go && go !== location.hash) { location.hash = go; return; } // hashchange renders again
+    const signedIn = Store.signedIn();
+    const client = Store.client(routeId());
+    $("#demo-notice").hidden = !Store.demo;
+    $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +
+      (Store.demo ? "" : button("Sign out", "logout", {}, "small"));
+
+    if (!signedIn) view.innerHTML = loginView();
+    else if (state === "loading") view.innerHTML = loadingView();
+    else if (state === "failed") view.innerHTML = failedView();
+    else view.innerHTML = client ? clientView(client) : listView();
+
+    document.title = (signedIn && client ? `${client.name} · ` : "") + "Vanu Electric";
+    $("#client-list").innerHTML = Store.clients.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join("");
+    $("#product-list").innerHTML = Store.products().map((p) => `<option value="${esc(p)}"></option>`).join("");
+  }
+
+  async function load() {
+    const first = state !== "ready";
+    if (first) { state = "loading"; render(); }
+    try {
+      await Store.load();
+      state = "ready";
+      if (!first) toast("Up to date");
+    } catch (err) {
+      if (err.code !== "AUTH") {
+        failure = err.message;
+        if (first) state = "failed";
+        else toast(err.message);
+      }
+    }
+    render();
+  }
+
+  /* ---------- Events ---------- */
+
+  document.addEventListener("click", (event) => {
+    const filter = event.target.closest("[data-filter]");
+    if (filter) {
+      list.filter = filter.dataset.filter;
+      render();
+      $(`[data-filter="${list.filter}"]`).focus();
+      return;
+    }
+    const target = event.target.closest("[data-act]");
+    if (!target) return;
+    const { act, client, bill, id } = target.dataset;
+    const clientId = client || routeId();
+    if (act === "refresh") load();
+    else if (act === "logout") { Store.logout(); state = "loading"; render(); }
+    else if (act === "print") window.print();
+    else if (act === "advance") window.Forms.advance({ clientId });
+    else window.Forms[act]({ clientId, billId: bill, id });
+  });
+
+  document.addEventListener("input", (event) => {
+    if (event.target.id !== "search") return;
+    list.search = event.target.value;
+    $("#rows").innerHTML = listRows();
+  });
+
+  document.addEventListener("submit", async (event) => {
+    if (event.target.id !== "login") return;
+    event.preventDefault();
+    const form = event.target;
+    const submit = $("button", form);
+    submit.disabled = true;
+    submit.textContent = "Signing in…";
+    try {
+      await Store.login(form.elements.password.value);
+      load();
+    } catch (err) {
+      $(".error", form).textContent = err.message;
+      $(".error", form).hidden = false;
+      submit.disabled = false;
+      submit.textContent = "Sign in";
+    }
+  });
+
+  window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); view.focus({ preventScroll: true }); });
+
+  window.App = { render };
+  if (Store.signedIn()) load();
+  else render();
+})();
