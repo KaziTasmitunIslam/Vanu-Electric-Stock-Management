@@ -1,4 +1,4 @@
-// Screens: sign in, Due delivery (the list and one client's account), Bills, Clients and Catalog.
+// Screens: sign in, Home (see home.js), Due delivery (the list and one client's account), Bills, Clients and Catalog.
 (function () {
   "use strict";
 
@@ -497,7 +497,7 @@
       <button class="btn primary">Sign in</button>
     </form>`;
 
-  const TITLES = { "due-delivery": "Due delivery", bills: "Bills", clients: "Clients", catalog: "Catalog" };
+  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", clients: "Clients", catalog: "Catalog" };
 
   const loadingView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1><p>Loading from Google Sheets…</p></div></div>
     <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
@@ -507,7 +507,7 @@
 
   /* ---------- Rendering ---------- */
 
-  const section = () => (location.hash.match(/^#\/(bills|clients|catalog)\b/) || [])[1] || "due-delivery";
+  const section = () => (location.hash.match(/^#\/(due-delivery|bills|clients|catalog)\b/) || [])[1] || "home";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
   const billRoute = () => decodeURIComponent((location.hash.match(/^#\/bills\/([^/]+)/) || [])[1] || "");
@@ -528,6 +528,7 @@
     if (!signedIn) view.innerHTML = loginView();
     else if (state === "loading") view.innerHTML = loadingView();
     else if (state === "failed") view.innerHTML = failedView();
+    else if (section() === "home") view.innerHTML = window.Home.view();
     else if (section() === "bills") view.innerHTML = invoice ? invoiceView(invoice) : billsView();
     else if (section() === "clients") view.innerHTML = clientsView();
     else if (section() === "catalog") view.innerHTML = catalogView();

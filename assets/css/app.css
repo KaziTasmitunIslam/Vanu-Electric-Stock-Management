@@ -116,6 +116,26 @@ th:last-child, td:last-child { padding-right: 20px; }
 .directory .act .btn + .btn { margin-left: 4px; }
 .empty { padding: 28px 20px; color: var(--muted); }
 
+/* Home */
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+.halves .toolbar { min-height: 60px; }
+.title-row .kinds { margin: 0; }
+.muted { color: var(--muted); }
+.figures dd.aside { font-size: 14px; font-weight: 400; letter-spacing: 0; }
+.bars { margin: 0; padding: 8px 20px 16px; list-style: none; }
+.bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 16px; padding: 8px 0; }
+.bars b { font-weight: 600; white-space: nowrap; }
+.bar-name { overflow-wrap: anywhere; }
+.bar-name a { text-decoration: none; }
+.bar-name a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.bar-track { grid-column: 1 / -1; height: 8px; }
+.bar-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--accent); }
+.more { padding: 0 20px 16px; color: var(--muted); font-size: 14px; }
+.todo { padding: 8px 20px 16px; }
+.todo div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; }
+.todo div + div { border-top: 1px solid var(--line); }
+.todo dd { font-weight: 600; text-align: right; }
+
 /* Account */
 .account-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 24px; padding: 18px 20px 0; }
 .account-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
@@ -249,6 +269,8 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
 
 @media (max-width: 960px) {
   .title-row, .account-head, .toolbar { flex-direction: column; align-items: stretch; }
+  .halves { grid-template-columns: minmax(0, 1fr); }
+  .halves .toolbar { flex-flow: row wrap; align-items: center; }
   .tabs { flex-wrap: wrap; }
 
   .clients :is(th, td) { padding-inline: 10px; }
@@ -279,6 +301,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .figures dd { font-size: 18px; }
   .figures .lead { display: block; padding-block: 14px; }
   .toolbar { padding: 12px 16px; }
+  .bars, .todo { padding-inline: 16px; }
 
   /* The client table becomes a list of rows */
   .clients thead { display: none; }

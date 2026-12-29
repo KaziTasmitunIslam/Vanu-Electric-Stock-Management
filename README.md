@@ -73,6 +73,10 @@ Extra charges are only on the bill. They never change the advance or the balance
 with **Settle in bill** pays the extra charges on that bill first. To print your address and phone number on invoices, fill in
 `SHOP_ADDRESS` and `SHOP_PHONE` in `assets/js/config.js`.
 
+**Home** shows the top products, the top clients, sales by month and what is still to do. A bill counts as sold on its
+bill date. Goods from an open advance count when they are delivered. A sale without a rate or bill amount adds nothing
+to the sales amount.
+
 **Due delivery** has two lists, **Open advance** and **Bills**. When everything is delivered, a deal waits in
 **Complete pending**. It moves to **Complete** only after you press **Complete deal** and save the form.
 
