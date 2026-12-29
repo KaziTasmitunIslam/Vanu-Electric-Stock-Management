@@ -73,6 +73,9 @@ Extra charges are only on the bill. They never change the advance or the balance
 with **Settle in bill** pays the extra charges on that bill first. To print your address and phone number on invoices, fill in
 `SHOP_ADDRESS` and `SHOP_PHONE` in `assets/js/config.js`.
 
+**Due delivery** has two lists, **Open advance** and **Bills**. When everything is delivered, a deal waits in
+**Complete pending**. It moves to **Complete** only after you press **Complete deal** and save the form.
+
 A completed deal moves to **Completed deals** at the bottom of the client's page and can no longer be changed. Press
 **Undo** there to open it again. The **Settlements** tab in the sheet keeps one row for each completed deal.
 

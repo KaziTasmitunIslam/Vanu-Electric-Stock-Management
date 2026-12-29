@@ -41,7 +41,7 @@
     const units = count.pieces || count.cartons ? count : like;
     return [
       units.pieces || !units.cartons ? plural(count.pieces, "piece") : "", units.cartons ? plural(count.cartons, "carton") : ""
-    ].filter(Boolean).join(" + ");
+    ].filter(Boolean).map((part) => part.replace(" ", "\u00a0")).join("\u00a0+ "); // breaks only after the plus
   };
 
   // One product line: "0 cartons" keeps its own unit even when nothing is left.

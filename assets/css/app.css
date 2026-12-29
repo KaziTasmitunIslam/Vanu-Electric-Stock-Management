@@ -99,8 +99,14 @@ th:last-child, td:last-child { padding-right: 20px; }
 .n { text-align: right; white-space: nowrap; }
 .key { font-weight: 600; }
 .act { text-align: right; white-space: nowrap; }
+.kinds { margin: 0 0 10px; }
+.kinds button { padding: 8px 14px; font-size: 17px; font-weight: 500; }
+.kinds button[aria-pressed="true"] { background: var(--accent-pale); color: #07473d; }
+.marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
 .clients td { padding-block: 14px; }
-.who { width: 32%; }
+.clients .last { white-space: nowrap; }
+.clients td.n { white-space: normal; }
+.who { width: 28%; }
 .who a { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .who a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .key small { font-weight: 400; }
@@ -244,11 +250,19 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
 @media (max-width: 960px) {
   .title-row, .account-head, .toolbar { flex-direction: column; align-items: stretch; }
   .tabs { flex-wrap: wrap; }
+
+  .clients :is(th, td) { padding-inline: 10px; }
+  .clients :is(th, td):first-child { padding-left: 20px; }
+  .clients :is(th, td):last-child { padding-right: 20px; }
   #search { width: 100%; }
   .figures, .figures.three { grid-template-columns: repeat(3, 1fr); }
   .figures .lead { grid-column: 1 / -1; border-bottom: 1px solid var(--line); }
   .figures .lead + div { border-left: 0; }
   .figures.three { grid-template-columns: 1fr 1fr; }
+}
+
+@media (min-width: 641px) and (max-width: 780px) {
+  .clients :is(th, td):nth-child(2) { display: none; }
 }
 
 @media (max-width: 640px) {
@@ -269,13 +283,13 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   /* The client table becomes a list of rows */
   .clients thead { display: none; }
   .clients, .clients tbody { display: block; }
-  .clients tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--line); }
+  .clients tr { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--line); }
   .clients tr:first-child { border-top: 0; }
-  .clients td { padding: 0; border: 0; }
+  .clients :is(td, td:first-child, td:last-child) { padding: 0; border: 0; }
   .clients td[data-label] { grid-column: 1; width: auto; color: var(--muted); font-size: 15px; text-align: left; }
   .clients td[data-label]::before { content: attr(data-label) ": "; }
   .clients .who { width: auto; }
-  .clients .key { grid-column: 2; grid-row: 1; }
+  .clients .key { grid-column: 2; grid-row: 1; white-space: normal; }
   .clients .act { grid-column: 2; grid-row: 2 / span 3; align-self: end; }
 
   /* So do the Clients and Catalog tables */
