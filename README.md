@@ -59,6 +59,10 @@ A chalan without a rate is not taken from the advance until you set it. In the G
 
 A chalan can go over the advance or the bill. The website warns you but still lets you save it.
 
+**Clients** keeps each company with an optional contact name, number and address. **Catalog** keeps each product
+with its size. The forms suggest what is saved there. If you type something new, the website asks whether to save it.
+A client you choose not to save still has an account in Due delivery.
+
 ## Good to know
 
 - **Undo a mistake:** in the Google Sheet, use **File > Version history**.

@@ -104,6 +104,10 @@ th:last-child, td:last-child { padding-right: 20px; }
 .who a { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .who a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .key small { font-weight: 400; }
+.who b { font-weight: 600; }
+.directory td { vertical-align: middle; overflow-wrap: anywhere; }
+.directory .who { width: 30%; }
+.directory .act .btn + .btn { margin-left: 4px; }
 .empty { padding: 28px 20px; color: var(--muted); }
 
 /* Account */
@@ -174,6 +178,14 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 14px 24px; background: var(--surface); border-top: 1px solid var(--line); }
 .grow { flex: 1; }
 .ask { width: min(420px, calc(100vw - 32px)); }
+.ask-new { width: min(560px, calc(100vw - 32px)); }
+.ask-new section { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; }
+.ask-new .pair { margin-top: 12px; }
+.ask-new .hint { margin-top: 14px; }
+.ask-new .error { margin: 10px 0 0; }
+.check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.check input { flex: none; width: 18px; height: 18px; min-height: 0; accent-color: var(--accent); }
+.ask-new .check { margin-top: 6px; }
 .ask form { padding: 24px; }
 .ask .actions { justify-content: flex-end; margin-top: 20px; }
 
@@ -199,8 +211,9 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
 }
 
 @media (max-width: 640px) {
-  .bar { gap: 8px; padding: 0 16px; }
-  .brand span { display: none; }
+  .bar { flex-wrap: wrap; gap: 6px 8px; height: auto; padding: 8px 16px; }
+  .nav { order: 1; width: 100%; margin-left: -10px; }
+  .nav a { padding: 9px 10px; }
   .notice { padding-inline: 16px; }
   main { padding: 20px 16px 48px; }
   .btn, .btn.small, .tabs button, input, select { min-height: 44px; }
@@ -223,6 +236,17 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .clients .who { width: auto; }
   .clients .key { grid-column: 2; grid-row: 1; }
   .clients .act { grid-column: 2; grid-row: 2 / span 3; align-self: end; }
+
+  /* So do the Clients and Catalog tables */
+  .directory thead { display: none; }
+  .directory, .directory tbody { display: block; }
+  .directory tr { display: block; padding: 14px 16px; border-top: 1px solid var(--line); }
+  .directory tr:first-child { border-top: 0; }
+  .directory td { display: block; padding: 0; border: 0; }
+  .directory .who { width: auto; }
+  .directory td[data-label] { color: var(--muted); font-size: 15px; }
+  .directory td[data-label]::before { content: attr(data-label) ": "; }
+  .directory .act { margin-top: 10px; text-align: left; }
 
   .account-figures { gap: 12px 28px; }
   dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }

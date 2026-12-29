@@ -61,5 +61,53 @@
     });
   }
 
-  window.UI = { $, $$, esc, num, money, date, today, readNumber, plural, toast, ask };
+  // Asks what to do with a new client and new products typed in a form.
+  // Resolves to null for "Back", else to { saveClient, products: [{ typed, save, name, size }] }.
+  function askNew(client, products) {
+    const dialog = $("#ask-dialog");
+    dialog.classList.add("ask-new");
+    dialog.innerHTML = `<form novalidate>
+      <h2 id="ask-text">Save the new details?</h2>
+      ${client ? `<section><p>New client: <b>${esc(client)}</b></p>
+        <label class="check"><input type="checkbox" name="saveClient" checked> Save to Clients</label></section>` : ""}
+      ${products.map((typed, i) => `<section data-new="${i}"><p>New product: <b>${esc(typed)}</b></p>
+        <label class="check"><input type="checkbox" class="n-save" checked> Save to Catalog</label>
+        <div class="pair">
+          <label class="field"><span>Product name</span><input class="n-name" autocomplete="off" value="${esc(typed)}"></label>
+          <label class="field"><span>Size <i>optional</i></span><input class="n-size" autocomplete="off"></label>
+        </div></section>`).join("")}
+      <p class="hint">Untick anything you only need this one time.</p>
+      <p class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" class="btn" data-back>Back</button>
+        <button type="submit" class="btn primary">Continue</button>
+      </div></form>`;
+    const form = $("form", dialog);
+    form.addEventListener("change", () => $$("[data-new]", form).forEach((row) => {
+      $(".pair", row).hidden = !$(".n-save", row).checked;
+    }));
+    dialog.showModal();
+    return new Promise((resolve) => {
+      const answer = (value) => { dialog.close(); dialog.classList.remove("ask-new"); resolve(value); };
+      $("[data-back]", form).onclick = () => answer(null);
+      dialog.oncancel = (event) => { event.preventDefault(); answer(null); };
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const rows = $$("[data-new]", form).map((row, i) => ({
+          typed: products[i], save: $(".n-save", row).checked,
+          name: $(".n-name", row).value.trim(), size: $(".n-size", row).value.trim()
+        }));
+        const blank = rows.findIndex((r) => r.save && !r.name);
+        if (blank >= 0) {
+          $(".error", form).textContent = "Product name is required.";
+          $(".error", form).hidden = false;
+          $(".n-name", $(`[data-new="${blank}"]`, form)).focus();
+          return;
+        }
+        answer({ saveClient: Boolean(client) && form.elements.saveClient.checked, products: rows });
+      };
+    });
+  }
+
+  window.UI = { askNew, $, $$, esc, num, money, date, today, readNumber, plural, toast, ask };
 })();

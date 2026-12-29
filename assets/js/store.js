@@ -4,7 +4,7 @@
 
   const API_URL = (window.VANU_CONFIG.API_URL || "").trim();
   const TOKEN_KEY = "vanu-electric-token";
-  const EMPTY = { clients: [], bills: [], payments: [], chalans: [] };
+  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [] };
 
   const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const sum = (list, pick) => round(list.reduce((total, x) => total + pick(x), 0));
@@ -71,6 +71,8 @@
   const piecesOf = (record) => sum(record.items, (i) => i.pieces);
   // A rate of zero means "not set yet".
   const unratedOf = (record) => record.items.filter((i) => !i.rate).length;
+  // How a catalog product is written on bills and chalans.
+  const label = (product) => [product.name, product.size].filter(Boolean).join(" ");
   const paidOf = (payment) => round(payment.cash + payment.bank);
   const byDate = (a, b) => a.date.localeCompare(b.date);
   const byNumber = (a, b) => a.chalanNo.localeCompare(b.chalanNo, undefined, { numeric: true });
@@ -160,7 +162,7 @@
     demo: !API_URL,
     data: EMPTY,
     clients: [],
-    round, sum, key, newId, amountOf, piecesOf, unratedOf, paidOf,
+    label, round, sum, key, newId, amountOf, piecesOf, unratedOf, paidOf,
 
     signedIn: () => !API_URL || Boolean(localStorage.getItem(TOKEN_KEY)),
     async login(password) {
@@ -172,22 +174,25 @@
       Store.set(EMPTY);
     },
 
-    // True while the Google Sheet still runs the first script, which cannot store bank details.
+    // True while the Google Sheet still runs an older script, which would drop the newer details.
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 2);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 3);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
-      data = { ...data, payments };
+      const clients = data.clients.map((c) => ({ person: "", ...c, listed: c.listed === "No" ? "No" : "Yes" }));
+      const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
+      data = { ...data, payments, clients, catalog };
       Store.data = data;
       Store.clients = buildClients(data);
     },
     load: async () => Store.set(await send("load", {})),
     async save(records) {
-      if (Store.outdated && (records.payments || []).some((p) => p.bank)) {
-        throw new Error("Bank payments need the new Google script. Update Code.gs first (see README), then press Refresh.");
+      const { payments = [], clients = [], catalog = [] } = records;
+      if (Store.outdated && (catalog.length || clients.length || payments.some((p) => p.bank))) {
+        throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");
       }
       Store.set(await send("save", { records }));
     },
@@ -196,13 +201,8 @@
     client: (id) => Store.clients.find((c) => c.id === id),
     clientByName: (name) => Store.clients.find((c) => key(c.name) === key(name)),
 
-    products() {
-      const names = new Map();
-      for (const record of [...Store.data.bills, ...Store.data.chalans]) {
-        for (const item of record.items) if (!names.has(key(item.product))) names.set(key(item.product), item.product);
-      }
-      return [...names.values()].sort((a, b) => a.localeCompare(b));
-    }
+    product: (id) => Store.data.catalog.find((p) => p.id === id),
+    productByLabel: (text) => Store.data.catalog.find((p) => key(label(p)) === key(text))
   };
 
   window.Store = Store;

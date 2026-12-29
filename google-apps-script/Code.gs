@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 2; // the website checks this to know what the script can store
+var VERSION = 3; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -16,8 +16,19 @@ var MIN_PASSWORD = 8;
 var TABLES = {
   clients: {
     sheet: 'Clients',
-    cols: { id: 'Client ID', name: 'Client', phone: 'Phone', address: 'Address', note: 'Note' },
-    nums: []
+    // A client who paid but was not saved to the website's Clients section has "No" in the last column.
+    cols: {
+      id: 'Client ID', name: 'Client', person: 'Contact Name', phone: 'Phone', address: 'Address', note: 'Note',
+      listed: 'In Clients Section'
+    },
+    nums: [],
+    added: { person: '', listed: '' }
+  },
+  catalog: {
+    sheet: 'Catalog',
+    cols: { id: 'Product ID', name: 'Product', size: 'Size' },
+    nums: [],
+    autoCreate: true // an older spreadsheet gets this tab by itself
   },
   payments: {
     sheet: 'Payments',
@@ -78,16 +89,18 @@ function setup() {
 }
 
 function createSheets_() {
+  Object.keys(TABLES).forEach(function (key) { createSheet_(TABLES[key]); });
+}
+
+function createSheet_(table) {
   var book = SpreadsheetApp.getActiveSpreadsheet();
-  Object.keys(TABLES).forEach(function (key) {
-    var table = TABLES[key];
-    var headings = Object.keys(table.cols).map(function (c) { return table.cols[c]; });
-    var sheet = book.getSheetByName(table.sheet) || book.insertSheet(table.sheet);
-    if (sheet.getLastRow() === 0) {
-      sheet.getRange(1, 1, 1, headings.length).setValues([headings]).setFontWeight('bold');
-      sheet.setFrozenRows(1);
-    }
-  });
+  var headings = Object.keys(table.cols).map(function (c) { return table.cols[c]; });
+  var sheet = book.getSheetByName(table.sheet) || book.insertSheet(table.sheet);
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headings.length).setValues([headings]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
 }
 
 function setPassword_(password) {
@@ -177,6 +190,7 @@ function fail_(message, code) {
 function open_(key) {
   var table = TABLES[key];
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(table.sheet);
+  if (!sheet && table.autoCreate) sheet = createSheet_(table);
   if (!sheet) throw fail_('The "' + table.sheet + '" tab is missing. Run Vanu Electric > Set up sheets and password.');
   addColumns_(table, sheet);
   var values = sheet.getDataRange().getValues();
@@ -244,6 +258,7 @@ function readAll_() {
   return {
     version: VERSION,
     clients: rows_('clients'),
+    catalog: rows_('catalog'),
     payments: rows_('payments').map(function (p) {
       return {
         id: p.id, clientId: p.clientId, billId: p.billId, date: p.date, cash: p.cash, bank: p.bank,
@@ -261,6 +276,7 @@ function readAll_() {
 function save_(records) {
   var now = readAll_();
   var clients = (records.clients || []).map(cleanClient_);
+  var catalog = (records.catalog || []).map(cleanProduct_);
   var bills = (records.bills || []).map(cleanBill_);
   var payments = (records.payments || []).map(cleanPayment_);
   var chalans = (records.chalans || []).map(cleanChalan_);
@@ -283,6 +299,7 @@ function save_(records) {
     });
   }
 
+  catalog.forEach(function (p) { put_('catalog', p.id, [p]); });
   clients.forEach(function (c) {
     put_('clients', c.id, [c]);
     ['payments', 'bills', 'chalans'].forEach(function (key) { relabel_(key, 'clientId', c.id, 'client', c.name); });
@@ -362,9 +379,13 @@ function relabel_(key, idCol, id, col, value) {
 
 function cleanClient_(c) {
   return {
-    id: id_(c.id), name: text_(c.name, 'Client name', true), phone: text_(c.phone),
-    address: text_(c.address), note: text_(c.note)
+    id: id_(c.id), name: text_(c.name, 'Company name', true), person: text_(c.person), phone: text_(c.phone),
+    address: text_(c.address), note: text_(c.note), listed: c.listed === 'No' ? 'No' : 'Yes'
   };
+}
+
+function cleanProduct_(p) {
+  return { id: id_(p.id), name: text_(p.name, 'Product name', true), size: text_(p.size) };
 }
 
 function cleanPayment_(p) {

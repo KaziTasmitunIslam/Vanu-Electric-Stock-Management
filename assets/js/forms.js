@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { $, $$, esc, num, money, date, today, readNumber, toast, ask } = window.UI;
+  const { $, $$, esc, num, money, date, today, readNumber, toast, ask, askNew } = window.UI;
   const Store = window.Store;
   const dialog = $("#form-dialog");
 
@@ -156,7 +156,10 @@
   }
 
   function readBillItems(form) {
-    const items = readItems(form);
+    return checkUnique(readItems(form));
+  }
+
+  function checkUnique(items) {
     const seen = new Set();
     items.forEach((item) => {
       if (seen.has(Store.key(item.product))) throw new Problem(`${item.product} is on the bill twice. Put it on one line.`);
@@ -171,6 +174,51 @@
     pieces: readNumber($(".l-pieces", row).value) || 0,
     rate: readNumber($(".l-rate", row).value) || 0
   }));
+
+  /* ---------- New clients and products ---------- */
+
+  // Fills the product suggestions: the catalog, plus the products of the bill being delivered.
+  function suggestProducts(billItems = []) {
+    const names = [...billItems.map((i) => i.product), ...Store.data.catalog.map(Store.label)];
+    const unique = new Map(names.map((n) => [Store.key(n), n]));
+    const options = [...unique.values()].map((n) => `<option value="${esc(n)}"></option>`).join("");
+    const box = $("#product-list");
+    if (box.dataset.shown === options) return; // rewriting it would close an open list
+    box.dataset.shown = options;
+    box.innerHTML = options;
+  }
+
+  // Asks whether to save what is new, and adds the answers to the records. False means "go back".
+  // knownItems are products already on this bill or chalan, which are not asked about again.
+  async function settleNew(records, knownItems, ids) {
+    const known = new Set(knownItems.map((i) => Store.key(i.product)));
+    const lists = [...(records.bills || []), ...(records.chalans || [])].map((r) => r.items);
+    const fresh = new Map();
+    lists.flat().forEach(({ product }) => {
+      const k = Store.key(product);
+      if (!known.has(k) && !Store.productByLabel(product) && !fresh.has(k)) fresh.set(k, product);
+    });
+    const client = (records.clients || [])[0];
+    if (!client && !fresh.size) return true;
+
+    const answer = await askNew(client && client.name, [...fresh.values()]);
+    if (!answer) return false;
+    if (client) client.listed = answer.saveClient ? "Yes" : "No";
+    records.catalog = [];
+    answer.products.filter((p) => p.save).forEach((p) => {
+      const written = Store.label(p);
+      const added = records.catalog.some((c) => Store.key(Store.label(c)) === Store.key(written));
+      if (!added && !Store.productByLabel(written)) {
+        // The same ID is used again on a retry, so a lost connection cannot add it twice.
+        const k = Store.key(p.typed);
+        ids[k] = ids[k] || Store.newId();
+        records.catalog.push({ id: ids[k], name: p.name, size: p.size });
+      }
+      lists.flat().forEach((item) => { if (Store.key(item.product) === Store.key(p.typed)) item.product = written; });
+    });
+    (records.bills || []).forEach((b) => checkUnique(b.items));
+    return true;
+  }
 
   /* ---------- The dialog ---------- */
 
@@ -189,7 +237,9 @@
       </footer></form>`;
     const form = $("form", dialog);
     const error = $(".error", form);
+    const newIds = {};
     dirty = false;
+    suggestProducts();
 
     const refresh = () => {
       $$(".line-rows .line", form).forEach((row, i) => {
@@ -230,12 +280,13 @@
 
     form.addEventListener("input", () => { dirty = true; error.hidden = true; refresh(); });
     form.addEventListener("change", refresh);
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (busy) return;
       let job;
       try {
         job = save(form);
+        if (!job.settled && !(await settleNew(job.records, job.knownItems || [], newIds))) return;
       } catch (err) {
         if (!(err instanceof Problem)) throw err;
         error.textContent = err.message;
@@ -292,9 +343,11 @@
       submit: "Save advance",
       body: `
         ${known ? `<input type="hidden" name="client" value="${esc(known.name)}">` : `
-          ${field("client", "Client", "", { list: "client-list", required: true, wide: true })}
+          ${field("client", "Company name", "", { list: "client-list", required: true, wide: true,
+            hint: "Choose a saved client or type a new one" })}
           <div class="pair wide" data-new-client>
-            ${field("phone", "Phone")}${field("address", "Address")}
+            ${field("person", "Contact name")}${field("phone", "Number")}
+            ${field("address", "Address", "", { wide: true })}
           </div>`}
         <fieldset class="choice wide"><legend>What did they pay for?</legend>
           <label><input type="radio" name="kind" value="open" checked>
@@ -323,10 +376,11 @@
         </dl>${!known && match ? `<p class="hint">${esc(match.name)} is already a client. This will be added to their account.</p>` : ""}`;
       },
       save(form) {
-        const name = text(form, "client", "Client");
+        const name = text(form, "client", "Company name");
         const existing = known || Store.clientByName(name);
         const client = existing || {
-          id: ids.client, name, phone: text(form, "phone"), address: text(form, "address"), note: ""
+          id: ids.client, name, person: text(form, "person"), phone: text(form, "phone"),
+          address: text(form, "address"), note: ""
         };
         const records = { clients: existing ? [] : [client], bills: [], payments: [] };
         const note = text(form, "note");
@@ -396,7 +450,7 @@
       title: old ? `Edit chalan ${old.chalanNo}` : fixed ? `Add chalan for ${fixed.name}` : "Add chalan",
       submit: "Save chalan",
       body: `
-        ${fixed ? "" : field("client", "Client", "", { list: "client-list", required: true, wide: true })}
+        ${fixed ? "" : field("client", "Client", "", { list: "account-list", required: true, wide: true })}
         <div class="wide" data-account>${accountField(fixed, old ? old.billId : billId || (fixed ? pick(fixed) : ""))}</div>
         ${field("chalanNo", "Chalan no", old ? old.chalanNo : "", { required: true })}
         ${field("date", "Delivery date", old ? old.date : today(), { type: "date", required: true })}
@@ -425,6 +479,7 @@
         const chosen = account(form);
         const onABill = Boolean(form.elements.billId.value);
         $(".lines", form).classList.toggle("unpriced", onABill);
+        suggestProducts(chosen ? chosen.items : []);
         const items = draftItems(form);
         const total = Store.amountOf({ items });
         const unrated = items.filter((i) => (i.product || i.pieces) && !i.rate).length;
@@ -463,7 +518,9 @@
       },
       save(form) {
         const client = fixed || requireClient(form);
+        const chosen = account(form);
         return {
+          knownItems: [...(old ? old.items : []), ...(chosen ? chosen.items : [])],
           records: { chalans: [{
             id: recordId, clientId: client.id, billId: form.elements.billId.value,
             chalanNo: text(form, "chalanNo", "Chalan no"), date: text(form, "date", "Delivery date"),
@@ -495,30 +552,40 @@
           id, clientId, billNo: text(form, "billNo", "Bill no"), date: text(form, "date", "Bill date"),
           items: readBillItems(form), note: text(form, "note")
         }] },
+        knownItems: old.items,
         message: "Bill saved"
       })
     });
   }
 
-  function client({ clientId }) {
-    const old = Store.client(clientId);
+  // Without a clientId this adds a new client.
+  function client({ clientId } = {}) {
+    const old = clientId ? Store.client(clientId) : null;
+    const recordId = clientId || Store.newId();
+    const value = old || { name: "", person: "", phone: "", address: "", note: "", listed: "Yes" };
     open({
-      title: "Edit client",
+      title: old ? "Edit client" : "New client",
       submit: "Save client",
-      body: `${field("name", "Client", old.name, { required: true, wide: true })}
-        ${field("phone", "Phone", old.phone)}${field("address", "Address", old.address)}
-        ${field("note", "Note", old.note, { wide: true })}`,
-      onRemove: { type: "clients", id: clientId, go: "#/due-delivery" },
-      removeText: old.entries
+      body: `${field("name", "Company name", value.name, { required: true, wide: true })}
+        ${field("person", "Contact name", value.person)}${field("phone", "Number", value.phone)}
+        ${field("address", "Address", value.address, { wide: true })}
+        ${field("note", "Note", value.note, { wide: true })}
+        ${old ? `<label class="check wide"><input type="checkbox" name="listed" ${value.listed === "Yes" ? "checked" : ""}>
+          Show in the Clients section</label>` : ""}`,
+      onRemove: old && { type: "clients", id: clientId, go: "#/clients" },
+      removeText: old && old.entries
         ? `${old.name} still has ${old.entries} entries. Delete those first, then delete the client.`
-        : `Delete ${old.name}?`,
+        : `Delete ${value.name}?`,
       save(form) {
-        const name = text(form, "name", "Client");
+        const name = text(form, "name", "Company name");
         const twin = Store.clientByName(name);
-        if (twin && twin.id !== clientId) throw new Problem("Another client already has this name.", form.elements.name);
+        if (twin && twin.id !== recordId) throw new Problem("Another client already has this name.", form.elements.name);
         return {
+          settled: true,
           records: { clients: [{
-            id: clientId, name, phone: text(form, "phone"), address: text(form, "address"), note: text(form, "note")
+            id: recordId, name, person: text(form, "person"), phone: text(form, "phone"),
+            address: text(form, "address"), note: text(form, "note"),
+            listed: !old || form.elements.listed.checked ? "Yes" : "No"
           }] },
           message: "Client saved"
         };
@@ -526,5 +593,26 @@
     });
   }
 
-  window.Forms = { advance, payment, chalan, bill, client };
+  // Without an id this adds a new product.
+  function product({ id } = {}) {
+    const old = id ? Store.product(id) : null;
+    const recordId = id || Store.newId();
+    open({
+      title: old ? "Edit product" : "New product",
+      submit: "Save product",
+      body: `${field("name", "Product name", old ? old.name : "", { required: true })}
+        ${field("size", "Size", old ? old.size : "")}
+        ${old ? `<p class="hint wide">Bills and chalans you already saved keep the old name.</p>` : ""}`,
+      onRemove: old && { type: "catalog", id },
+      removeText: old && `Delete ${Store.label(old)} from the catalog? Saved bills and chalans are not changed.`,
+      save(form) {
+        const record = { id: recordId, name: text(form, "name", "Product name"), size: text(form, "size") };
+        const twin = Store.productByLabel(Store.label(record));
+        if (twin && twin.id !== recordId) throw new Problem("This product and size is already in the catalog.", form.elements.name);
+        return { settled: true, records: { catalog: [record] }, message: "Product saved" };
+      }
+    });
+  }
+
+  window.Forms = { advance, payment, chalan, bill, client, product };
 })();

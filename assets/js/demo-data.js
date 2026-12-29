@@ -8,8 +8,15 @@ window.VANU_DEMO = function () {
     ({ id, clientId, billId, chalanNo, date, note: "", items });
 
   return {
+    catalog: [
+      { id: "demo-i1", name: "Ceiling fan", size: "56 inch" },
+      { id: "demo-i2", name: "Exhaust fan", size: "10 inch" },
+      { id: "demo-i3", name: "Table fan", size: "16 inch" },
+      { id: "demo-i4", name: "Water pump motor", size: "1 HP" },
+      { id: "demo-i5", name: "Wire", size: "1.5 rm coil" }
+    ],
     clients: [
-      { id: "demo-c1", name: "Rahman Traders", phone: "01700-000001", address: "Sample address 1", note: "" },
+      { id: "demo-c1", name: "Rahman Traders", person: "Sample contact", phone: "01700-000001", address: "Sample address 1", note: "" },
       { id: "demo-c2", name: "Mitali Electronics", phone: "01700-000002", address: "Sample address 2", note: "" },
       { id: "demo-c3", name: "Karim Hardware", phone: "01700-000003", address: "", note: "" },
       { id: "demo-c4", name: "Shapla Enterprise", phone: "01700-000004", address: "Sample address 4", note: "" }

@@ -1,4 +1,4 @@
-// Screens: sign in, the Due delivery list and one client's account.
+// Screens: sign in, Due delivery (the list and one client's account), Clients and Catalog.
 (function () {
   "use strict";
 
@@ -6,7 +6,10 @@
   const Store = window.Store;
   const view = $("#view");
 
-  const list = { search: "", filter: "due" };
+  const list = { filter: "due" };
+  const search = { "due-delivery": "", clients: "", catalog: "" };
+  // Clients saved without any payment, bill or chalan are only shown in the Clients section.
+  const withAccount = () => Store.clients.filter((c) => c.entries);
   let state = "loading"; // loading, ready or failed
   let failure = "";
 
@@ -48,16 +51,16 @@
   /* ---------- List ---------- */
 
   function listRows() {
-    const words = Store.key(list.search);
-    const found = Store.clients.filter(FILTERS[list.filter][1]).filter((c) => !words || [
-      c.name, c.phone, c.address,
+    const words = Store.key(search["due-delivery"]);
+    const found = withAccount().filter(FILTERS[list.filter][1]).filter((c) => !words || [
+      c.name, c.person, c.phone, c.address,
       ...c.accounts.map((a) => (a.bill ? a.bill.billNo : "")),
       ...c.accounts.flatMap((a) => a.chalans.map((x) => x.chalanNo))
     ].some((value) => Store.key(value).includes(words)));
 
     if (!found.length) {
-      const message = !Store.clients.length
-        ? "No clients yet. Use New advance when a client pays you, and their account starts here."
+      const message = !withAccount().length
+        ? "No advances yet. Use New advance when a client pays you, and their account starts here."
         : words ? "No client, phone, bill or chalan matches your search in this list." : "No clients in this list.";
       return `<p class="empty">${message}</p>`;
     }
@@ -87,7 +90,7 @@
 
   function listView() {
     const total = (pick) => Store.sum(Store.clients, pick);
-    const waiting = Store.clients.filter(FILTERS.due[1]).length;
+    const waiting = withAccount().filter(FILTERS.due[1]).length;
     const over = total((c) => c.over);
     const unrated = total((c) => c.unrated);
     return `
@@ -106,13 +109,60 @@
         <div class="toolbar">
           <div class="tabs" role="group" aria-label="Show">${Object.entries(FILTERS).map(([id, [label, test]]) =>
             `<button type="button" data-filter="${id}" aria-pressed="${id === list.filter}">${label}
-              <span>${Store.clients.filter(test).length}</span></button>`).join("")}</div>
+              <span>${withAccount().filter(test).length}</span></button>`).join("")}</div>
           <input type="search" id="search" aria-label="Search client, phone, bill or chalan"
-            placeholder="Search client, phone, bill or chalan" value="${esc(list.search)}">
+            placeholder="Search client, phone, bill or chalan" value="${esc(search["due-delivery"])}">
         </div>
         <div id="rows">${listRows()}</div>
       </section>`;
   }
+
+  /* ---------- Clients and Catalog sections ---------- */
+
+  const matches = (section, values) => {
+    const words = Store.key(search[section]);
+    return !words || values.some((v) => Store.key(v).includes(words));
+  };
+
+  function clientRows() {
+    const all = Store.clients.filter((c) => c.listed === "Yes");
+    const found = all.filter((c) => matches("clients", [c.name, c.person, c.phone, c.address]));
+    if (!found.length) return `<p class="empty">${all.length ? "No client matches your search." : "No clients saved yet. Add one with New client."}</p>`;
+    return `<table class="directory">
+      <thead><tr><th>Company name</th><th>Contact name</th><th>Number</th><th>Address</th><th><span class="sr">Action</span></th></tr></thead>
+      <tbody>${found.map((c) => `<tr>
+        <td class="who">${c.entries ? `<a href="#/due-delivery/${esc(c.id)}">${esc(c.name)}</a>` : `<b>${esc(c.name)}</b>`}</td>
+        <td data-label="Contact">${esc(c.person) || "–"}</td><td data-label="Number">${esc(c.phone) || "–"}</td>
+        <td data-label="Address">${esc(c.address) || "–"}</td>
+        <td class="act">${button("New advance", "advance", { client: c.id }, "small")}
+          ${button("Edit", "client", { client: c.id }, "small")}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  function catalogRows() {
+    const all = Store.data.catalog;
+    const found = all.filter((p) => matches("catalog", [Store.label(p)]));
+    if (!found.length) return `<p class="empty">${all.length ? "No product matches your search." : "No products saved yet. Add one with New product."}</p>`;
+    return `<table class="directory">
+      <thead><tr><th>Product name</th><th>Size</th><th><span class="sr">Action</span></th></tr></thead>
+      <tbody>${found.map((p) => `<tr><td class="who"><b>${esc(p.name)}</b></td>
+        <td data-label="Size">${esc(p.size) || "–"}</td>
+        <td class="act">${button("Edit", "product", { id: p.id }, "small")}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  const directoryView = (section, title, summary, action, placeholder, rows) => `
+    <div class="title-row"><div><h1>${title}</h1><p>${summary}</p></div><div class="actions">${action}</div></div>
+    <section class="panel">
+      <div class="toolbar"><input type="search" id="search" aria-label="${placeholder}" placeholder="${placeholder}"
+        value="${esc(search[section])}"></div>
+      <div id="rows">${rows}</div>
+    </section>`;
+
+  const clientsView = () => directoryView("clients", "Clients",
+    plural(Store.clients.filter((c) => c.listed === "Yes").length, "saved client"),
+    button("New client", "client", {}, "primary"), "Search name, number or address", clientRows());
+
+  const catalogView = () => directoryView("catalog", "Catalog", plural(Store.data.catalog.length, "product"),
+    button("New product", "product", {}, "primary"), "Search product or size", catalogRows());
 
   /* ---------- One client ---------- */
 
@@ -205,7 +255,7 @@
   }
 
   function clientView(client) {
-    const contact = [client.phone, client.address, client.note].filter(Boolean).map(esc).join(" · ");
+    const contact = [client.person, client.phone, client.address, client.note].filter(Boolean).map(esc).join(" · ");
     return `
       <a class="back" href="#/due-delivery">All clients</a>
       <div class="title-row">
@@ -232,14 +282,17 @@
       <button class="btn primary">Sign in</button>
     </form>`;
 
-  const loadingView = () => `<div class="title-row"><div><h1>Due delivery</h1><p>Loading from Google Sheets…</p></div></div>
+  const TITLES = { "due-delivery": "Due delivery", clients: "Clients", catalog: "Catalog" };
+
+  const loadingView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1><p>Loading from Google Sheets…</p></div></div>
     <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
 
-  const failedView = () => `<div class="title-row"><div><h1>Due delivery</h1></div></div>
+  const failedView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1></div></div>
     <div class="panel failed"><p>${esc(failure)}</p>${button("Try again", "refresh")}</div>`;
 
   /* ---------- Rendering ---------- */
 
+  const section = () => (location.hash.match(/^#\/(clients|catalog)\b/) || [])[1] || "due-delivery";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
   function render(go) {
@@ -248,7 +301,7 @@
     const client = Store.client(routeId());
     const notice = Store.demo
       ? "Demo mode with sample data. Nothing you enter is saved until you connect your Google Sheet (see README)."
-      : Store.outdated ? "Bank payments cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
+      : Store.outdated ? "New clients, products and bank payments cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
     $("#notice").textContent = notice;
     $("#notice").hidden = !notice;
     $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +
@@ -257,11 +310,18 @@
     if (!signedIn) view.innerHTML = loginView();
     else if (state === "loading") view.innerHTML = loadingView();
     else if (state === "failed") view.innerHTML = failedView();
+    else if (section() === "clients") view.innerHTML = clientsView();
+    else if (section() === "catalog") view.innerHTML = catalogView();
     else view.innerHTML = client ? clientView(client) : listView();
 
-    document.title = (signedIn && client ? `${client.name} · ` : "") + "Vanu Electric";
-    $("#client-list").innerHTML = Store.clients.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join("");
-    $("#product-list").innerHTML = Store.products().map((p) => `<option value="${esc(p)}"></option>`).join("");
+    window.UI.$$(".nav a").forEach((a) => {
+      if (a.hash === `#/${section()}`) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    document.title = `${signedIn && client ? client.name : TITLES[section()]} · Vanu Electric`;
+    const options = (clients) => clients.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join("");
+    $("#client-list").innerHTML = options(Store.clients.filter((c) => c.listed === "Yes"));
+    $("#account-list").innerHTML = options(Store.clients);
   }
 
   async function load() {
@@ -304,8 +364,8 @@
 
   document.addEventListener("input", (event) => {
     if (event.target.id !== "search") return;
-    list.search = event.target.value;
-    $("#rows").innerHTML = listRows();
+    search[section()] = event.target.value;
+    $("#rows").innerHTML = { "due-delivery": listRows, clients: clientRows, catalog: catalogRows }[section()]();
   });
 
   document.addEventListener("submit", async (event) => {
