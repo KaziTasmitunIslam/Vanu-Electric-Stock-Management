@@ -7,6 +7,7 @@
  * @OnlyCurrentDoc
  */
 
+var VERSION = 2; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -21,10 +22,13 @@ var TABLES = {
   payments: {
     sheet: 'Payments',
     cols: {
-      id: 'Payment ID', date: 'Date', client: 'Client', billNo: 'Bill No', cash: 'Cash', card: 'Card',
-      total: 'Total', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
+      id: 'Payment ID', date: 'Date', client: 'Client', billNo: 'Bill No', cash: 'Cash',
+      bank: 'Bank Amount', total: 'Total', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No',
+      note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
     },
-    nums: ['cash', 'card', 'total']
+    nums: ['cash', 'bank', 'total'],
+    // Columns added after the first version. An older sheet gets them automatically.
+    added: { bank: 'Card', bankName: '', accountNo: '', chequeNo: '' }
   },
   bills: {
     sheet: 'Bills',
@@ -174,6 +178,7 @@ function open_(key) {
   var table = TABLES[key];
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(table.sheet);
   if (!sheet) throw fail_('The "' + table.sheet + '" tab is missing. Run Vanu Electric > Set up sheets and password.');
+  addColumns_(table, sheet);
   var values = sheet.getDataRange().getValues();
   var headings = values[0].map(function (h) { return String(h).trim(); });
   var at = {};
@@ -182,6 +187,22 @@ function open_(key) {
     if (at[col] < 0) throw fail_('The "' + table.sheet + '" tab has no "' + table.cols[col] + '" column.');
   });
   return { table: table, sheet: sheet, values: values, at: at, width: headings.length };
+}
+
+/** Renames an old heading (Card becomes Bank Amount) or adds the new column at the end. */
+function addColumns_(table, sheet) {
+  if (!table.added) return;
+  var headings = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  Object.keys(table.added).forEach(function (col) {
+    if (headings.indexOf(table.cols[col]) >= 0) return;
+    var at = table.added[col] ? headings.indexOf(table.added[col]) : -1;
+    if (at < 0) {
+      at = headings.length;
+      if (at + 1 > sheet.getMaxColumns()) sheet.insertColumnAfter(sheet.getMaxColumns());
+    }
+    headings[at] = table.cols[col];
+    sheet.getRange(1, at + 1).setValue(table.cols[col]).setFontWeight('bold');
+  });
 }
 
 function rows_(key) {
@@ -221,9 +242,13 @@ function grouped_(key, fields) {
 
 function readAll_() {
   return {
+    version: VERSION,
     clients: rows_('clients'),
     payments: rows_('payments').map(function (p) {
-      return { id: p.id, clientId: p.clientId, billId: p.billId, date: p.date, cash: p.cash, card: p.card, note: p.note };
+      return {
+        id: p.id, clientId: p.clientId, billId: p.billId, date: p.date, cash: p.cash, bank: p.bank,
+        bankName: p.bankName, accountNo: p.accountNo, chequeNo: p.chequeNo, note: p.note
+      };
     }),
     bills: grouped_('bills', ['clientId', 'billNo', 'date', 'note']),
     chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note'])
@@ -266,7 +291,7 @@ function save_(records) {
     put_('bills', b.id, lines(b));
     ['payments', 'chalans'].forEach(function (key) { relabel_(key, 'billId', b.id, 'billNo', b.billNo); });
   });
-  payments.forEach(function (p) { put_('payments', p.id, [merge_(p, names(p), { total: round_(p.cash + p.card) })]); });
+  payments.forEach(function (p) { put_('payments', p.id, [merge_(p, names(p), { total: round_(p.cash + p.bank) })]); });
   chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
 
   SpreadsheetApp.flush();
@@ -344,11 +369,15 @@ function cleanClient_(c) {
 
 function cleanPayment_(p) {
   var cash = number_(p.cash, 'Cash');
-  var card = number_(p.card, 'Card');
-  if (cash + card <= 0) throw fail_('Enter a cash or card amount.');
+  // A page opened before this version still sends "card". Refuse it rather than lose the amount.
+  if (p.bank === undefined) throw fail_('The website was updated. Press Ctrl+F5 and enter this again.');
+  var bank = number_(p.bank, 'Bank amount');
+  if (cash + bank <= 0) throw fail_('Enter a cash or bank amount.');
   return {
     id: id_(p.id), clientId: id_(p.clientId), billId: p.billId ? id_(p.billId) : '',
-    date: date_(p.date), cash: cash, card: card, note: text_(p.note)
+    date: date_(p.date), cash: cash, bank: bank,
+    bankName: bank ? text_(p.bankName, 'Bank name', true) : '',
+    accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', note: text_(p.note)
   };
 }
 

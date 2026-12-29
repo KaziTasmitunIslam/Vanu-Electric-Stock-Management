@@ -122,15 +122,20 @@
     const { payments } = account;
     const head = sectionHead("Advances", button("Add payment", "payment", { bill: account.id }, "small"));
     if (!payments.length) return `${head}<p class="empty">No advance received yet.</p>`;
+    const details = (p) => {
+      const numbers = [p.accountNo && `A/C ${p.accountNo}`, p.chequeNo && `Cheque ${p.chequeNo}`].filter(Boolean).join(" · ");
+      const main = p.bank ? `${p.cash ? "Cash + " : ""}${p.bankName || "Bank (name not set)"}` : "Cash";
+      return `${esc(main)}${[numbers, p.note].filter(Boolean).map((t) => `<small>${esc(t)}</small>`).join("")}`;
+    };
     const cell = (n) => `<td class="n">${n ? money(n) : "–"}</td>`;
     return `${head}<div class="scroll" tabindex="0" role="region" aria-label="Advances"><table class="advances">
-      <thead><tr><th>Date</th><th>Note</th><th class="n">Cash</th><th class="n">Card</th><th class="n">Amount</th>
+      <thead><tr><th>Date</th><th>Paid by</th><th class="n">Cash</th><th class="n">Bank</th><th class="n">Amount</th>
         <th><span class="sr">Action</span></th></tr></thead>
-      <tbody>${payments.map((p) => `<tr><td>${date(p.date)}</td><td class="note">${esc(p.note) || "–"}</td>
-        ${cell(p.cash)}${cell(p.card)}<td class="n key">${money(Store.paidOf(p))}</td>
+      <tbody>${payments.map((p) => `<tr><td>${date(p.date)}</td><td class="details">${details(p)}</td>
+        ${cell(p.cash)}${cell(p.bank)}<td class="n key">${money(Store.paidOf(p))}</td>
         <td class="act">${button("Edit", "payment", { id: p.id }, "link")}</td></tr>`).join("")}</tbody>
       <tfoot><tr><th scope="row" colspan="2">Total advance</th>
-        ${cell(Store.sum(payments, (p) => p.cash))}${cell(Store.sum(payments, (p) => p.card))}
+        ${cell(Store.sum(payments, (p) => p.cash))}${cell(Store.sum(payments, (p) => p.bank))}
         <td class="n">${money(account.paid)}</td><td class="act"></td></tr></tfoot>
     </table></div>`;
   }
@@ -241,7 +246,11 @@
     if (go && go !== location.hash) { location.hash = go; return; } // hashchange renders again
     const signedIn = Store.signedIn();
     const client = Store.client(routeId());
-    $("#demo-notice").hidden = !Store.demo;
+    const notice = Store.demo
+      ? "Demo mode with sample data. Nothing you enter is saved until you connect your Google Sheet (see README)."
+      : Store.outdated ? "Bank payments cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
+    $("#notice").textContent = notice;
+    $("#notice").hidden = !notice;
     $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +
       (Store.demo ? "" : button("Sign out", "logout", {}, "small"));
 

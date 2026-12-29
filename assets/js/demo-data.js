@@ -2,7 +2,8 @@
 window.VANU_DEMO = function () {
   "use strict";
   const item = (product, pieces, rate = 0) => ({ product, pieces, rate });
-  const pay = (id, clientId, billId, date, cash, card, note = "") => ({ id, clientId, billId, date, cash, card, note });
+  const pay = (id, clientId, billId, date, cash, bank = 0, bankName = "", accountNo = "", chequeNo = "") =>
+    ({ id, clientId, billId, date, cash, bank, bankName, accountNo, chequeNo, note: "" });
   const chalan = (id, clientId, billId, chalanNo, date, ...items) =>
     ({ id, clientId, billId, chalanNo, date, note: "", items });
 
@@ -22,11 +23,11 @@ window.VANU_DEMO = function () {
       ] }
     ],
     payments: [
-      pay("demo-p1", "demo-c1", "", "2026-11-10", 150000, 50000),
-      pay("demo-p2", "demo-c1", "", "2026-12-12", 0, 80000),
-      pay("demo-p3", "demo-c2", "demo-b1", "2026-11-18", 200000, 83950),
-      pay("demo-p4", "demo-c3", "", "2026-12-01", 60000, 0),
-      pay("demo-p5", "demo-c4", "demo-b2", "2026-11-05", 43500, 0)
+      pay("demo-p1", "demo-c1", "", "2026-11-10", 150000, 50000, "Dutch-Bangla Bank", "000-000-0001"),
+      pay("demo-p2", "demo-c1", "", "2026-12-12", 0, 80000, "Islami Bank Bangladesh", "", "0000123"),
+      pay("demo-p3", "demo-c2", "demo-b1", "2026-11-18", 200000, 83950, "Sonali Bank", "", "0000456"),
+      pay("demo-p4", "demo-c3", "", "2026-12-01", 60000),
+      pay("demo-p5", "demo-c4", "demo-b2", "2026-11-05", 43500)
     ],
     chalans: [
       chalan("demo-d1", "demo-c1", "", "2301", "2026-11-14", item("Ceiling fan 56 inch", 20, 2850), item("Wire 1.5 rm coil", 10, 2150)),

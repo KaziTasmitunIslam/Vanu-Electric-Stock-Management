@@ -127,7 +127,7 @@ th:last-child, td:last-child { padding-right: 20px; }
 .section-head .btn:hover { background: var(--hover); }
 .advances { min-width: 560px; }
 .advances td { white-space: nowrap; }
-.advances .note { width: 36%; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+.advances .details { width: 36%; white-space: normal; overflow-wrap: anywhere; }
 .advances tfoot th, .advances tfoot td { padding-block: 13px; border-top: 1px solid var(--line-strong); color: var(--ink); font-size: 16px; font-weight: 600; }
 .ledger { min-width: 860px; }
 .ledger tbody tr + tr td { border-top: 0; padding-top: 0; }
@@ -153,7 +153,7 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .choice label { display: flex; gap: 10px; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; }
 .choice label:has(:checked) { border-color: var(--accent); background: #f0f7f5; }
-.choice input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
+.choice input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }
 .choice span { color: var(--muted); font-size: 15px; }
 .choice b { display: block; color: var(--ink); font-size: 16px; font-weight: 500; }
 .bill-part .pair { margin-bottom: 16px; }

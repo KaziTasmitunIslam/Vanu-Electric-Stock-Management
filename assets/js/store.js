@@ -71,7 +71,7 @@
   const piecesOf = (record) => sum(record.items, (i) => i.pieces);
   // A rate of zero means "not set yet".
   const unratedOf = (record) => record.items.filter((i) => !i.rate).length;
-  const paidOf = (payment) => round(payment.cash + payment.card);
+  const paidOf = (payment) => round(payment.cash + payment.bank);
   const byDate = (a, b) => a.date.localeCompare(b.date);
   const byNumber = (a, b) => a.chalanNo.localeCompare(b.chalanNo, undefined, { numeric: true });
 
@@ -172,12 +172,25 @@
       Store.set(EMPTY);
     },
 
+    // True while the Google Sheet still runs the first script, which cannot store bank details.
+    outdated: false,
+
     set(data) {
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 2);
+      const payments = data.payments.map(({ card, ...p }) => ({
+        bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
+      }));
+      data = { ...data, payments };
       Store.data = data;
       Store.clients = buildClients(data);
     },
     load: async () => Store.set(await send("load", {})),
-    save: async (records) => Store.set(await send("save", { records })),
+    async save(records) {
+      if (Store.outdated && (records.payments || []).some((p) => p.bank)) {
+        throw new Error("Bank payments need the new Google script. Update Code.gs first (see README), then press Refresh.");
+      }
+      Store.set(await send("save", { records }));
+    },
     remove: async (type, id) => Store.set(await send("remove", { type, id })),
 
     client: (id) => Store.clients.find((c) => c.id === id),

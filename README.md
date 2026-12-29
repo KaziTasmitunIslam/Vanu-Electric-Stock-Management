@@ -65,7 +65,8 @@ A chalan can go over the advance or the bill. The website warns you but still le
 - **Editing the sheet by hand** works, but do not change the ID columns or rename the headings.
   Press **Refresh** on the website afterwards.
 - **Change the password:** run **Vanu Electric > Set up sheets and password** again. Everyone is signed out.
-- **If `Code.gs` changes later:** paste the new code, then **Deploy > Manage deployments > Edit > Version: New version > Deploy**.
+- **Banks:** the list is in `assets/js/banks.js`. A bank that is not listed can be typed under **Other bank**.
+- **If `Code.gs` changes later:** paste the new code over the old code and save, then **Deploy > Manage deployments > Edit > Version: New version > Deploy**.
   The link stays the same.
 
 ## Files
@@ -77,5 +78,6 @@ A chalan can go over the advance or the bill. The website warns you but still le
 | `assets/js/store.js` | Loads and saves data, works out balances |
 | `assets/js/app.js` | The screens |
 | `assets/js/forms.js` | The entry forms |
+| `assets/js/banks.js` | The list of banks |
 | `assets/js/demo-data.js` | Sample data, used only until `API_URL` is filled in |
 | `google-apps-script/Code.gs` | The backend you paste into Google Sheets |

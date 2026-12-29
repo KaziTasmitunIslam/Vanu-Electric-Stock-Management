@@ -34,11 +34,43 @@
     </label>`;
   }
 
-  const amounts = (payment = {}) => `
-    <label class="field"><span>Cash</span>
-      <input name="cash" inputmode="decimal" autocomplete="off" value="${esc(payment.cash || "")}" placeholder="0"></label>
-    <label class="field"><span>Card</span>
-      <input name="card" inputmode="decimal" autocomplete="off" value="${esc(payment.card || "")}" placeholder="0"></label>`;
+  /* Paid by cash, bank or both. Only the ticked parts are shown and saved. */
+  const BANKS = window.VANU_BANKS;
+  const OTHER = "Other bank";
+
+  function paidBy(payment = { cash: 0, bank: 0 }) {
+    const name = payment.bankName || "";
+    const listed = Object.values(BANKS).flat().includes(name);
+    const chosen = listed ? name : name ? OTHER : "";
+    const option = (value, label = value) =>
+      `<option value="${esc(value)}" ${value === chosen ? "selected" : ""}>${esc(label)}</option>`;
+    return `<fieldset class="choice wide"><legend>Paid by</legend>
+        <label><input type="checkbox" name="byCash" ${payment.cash || !payment.bank ? "checked" : ""}><span><b>Cash</b></span></label>
+        <label><input type="checkbox" name="byBank" ${payment.bank ? "checked" : ""}><span><b>Bank</b></span></label>
+      </fieldset>
+      <div class="wide" data-cash>${field("cash", "Cash amount", payment.cash || "", { number: true, required: true })}</div>
+      <div class="pair wide" data-bank>
+        ${field("bank", "Bank amount", payment.bank || "", { number: true, required: true })}
+        <label class="field"><span>Bank</span><select name="bankName">
+          ${option("", "Choose a bank")}
+          ${Object.entries(BANKS).map(([group, names]) =>
+            `<optgroup label="${esc(group)}">${names.map((n) => option(n)).join("")}</optgroup>`).join("")}
+          ${option(OTHER)}
+        </select></label>
+        <div class="wide" data-other-bank>${field("otherBank", "Name of the bank", listed ? "" : name, { required: true })}</div>
+        ${field("accountNo", "Account no", payment.accountNo || "")}
+        ${field("chequeNo", "Cheque no", payment.chequeNo || "")}
+      </div>`;
+  }
+
+  // Shows the ticked parts and returns the total typed so far.
+  function livePaid(form) {
+    const f = form.elements;
+    $("[data-cash]", form).hidden = !f.byCash.checked;
+    $("[data-bank]", form).hidden = !f.byBank.checked;
+    $("[data-other-bank]", form).hidden = f.bankName.value !== OTHER;
+    return Store.round((f.byCash.checked && readNumber(f.cash.value) || 0) + (f.byBank.checked && readNumber(f.bank.value) || 0));
+  }
 
   const line = (item = {}) => `<div class="line" role="group" aria-label="Product line">
       <input class="l-product" aria-label="Product" list="product-list" autocomplete="off" placeholder="Product" value="${esc(item.product || "")}">
@@ -90,10 +122,22 @@
   }
 
   function readPayment(form) {
-    const cash = amount(form.elements.cash, "Cash");
-    const card = amount(form.elements.card, "Card");
-    if (cash + card <= 0) throw new Problem("Enter the amount received in cash, card or both.", form.elements.cash);
-    return { cash, card };
+    const f = form.elements;
+    if (!f.byCash.checked && !f.byBank.checked) throw new Problem("Choose cash, bank or both.", f.byCash);
+    const paid = { cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "" };
+    if (f.byCash.checked) {
+      paid.cash = amount(f.cash, "Cash amount");
+      if (paid.cash <= 0) throw new Problem("Enter the cash amount.", f.cash);
+    }
+    if (f.byBank.checked) {
+      paid.bank = amount(f.bank, "Bank amount");
+      if (paid.bank <= 0) throw new Problem("Enter the bank amount.", f.bank);
+      if (!f.bankName.value) throw new Problem("Choose the bank.", f.bankName);
+      paid.bankName = f.bankName.value === OTHER ? text(form, "otherBank", "Name of the bank") : f.bankName.value;
+      paid.accountNo = text(form, "accountNo");
+      paid.chequeNo = text(form, "chequeNo");
+    }
+    return paid;
   }
 
   function readItems(form) {
@@ -264,7 +308,7 @@
           ${lines([], false)}
         </div>
         ${field("date", "Date received", today(), { type: "date", required: true })}
-        <div class="pair">${amounts()}</div>
+        ${paidBy()}
         ${field("note", "Note", "", { wide: true })}`,
       live(form) {
         const bill = type(form) === "bill";
@@ -272,9 +316,9 @@
         const match = known || Store.clientByName(form.elements.client.value);
         const extra = $("[data-new-client]", form);
         if (extra) extra.hidden = Boolean(match);
-        const received = (readNumber(form.elements.cash.value) || 0) + (readNumber(form.elements.card.value) || 0);
+        const received = livePaid(form);
         return `<dl>
-          <div><dt>Advance received</dt><dd>${money(Store.round(received))}</dd></div>
+          <div><dt>Advance received</dt><dd>${money(received)}</dd></div>
           ${bill ? `<div><dt>Pieces on this bill</dt><dd>${num(Store.piecesOf({ items: draftItems(form) }))}</dd></div>` : ""}
         </dl>${!known && match ? `<p class="hint">${esc(match.name)} is already a client. This will be added to their account.</p>` : ""}`;
       },
@@ -313,13 +357,12 @@
       submit: "Save payment",
       body: `${accountField(client, old ? old.billId : billId)}
         ${field("date", "Date received", old ? old.date : today(), { type: "date", required: true })}
-        <div class="pair wide">${amounts(old || {})}</div>
+        ${paidBy(old || undefined)}
         ${field("note", "Note", old ? old.note : "", { wide: true })}`,
       onRemove: old && { type: "payments", id },
       removeText: old && `Delete the payment of ${money(Store.paidOf(old))} on ${date(old.date)}?`,
       live(form) {
-        const total = (readNumber(form.elements.cash.value) || 0) + (readNumber(form.elements.card.value) || 0);
-        return `<dl><div><dt>Total received</dt><dd>${money(Store.round(total))}</dd></div></dl>`;
+        return `<dl><div><dt>Total received</dt><dd>${money(livePaid(form))}</dd></div></dl>`;
       },
       save: (form) => ({
         records: { payments: [{
