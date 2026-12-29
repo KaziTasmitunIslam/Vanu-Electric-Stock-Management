@@ -4,7 +4,7 @@
 
   const API_URL = (window.VANU_CONFIG.API_URL || "").trim();
   const TOKEN_KEY = "vanu-electric-token";
-  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [] };
+  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [], charges: [] };
 
   const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const sum = (list, pick) => round(list.reduce((total, x) => total + pick(x), 0));
@@ -97,6 +97,25 @@
       left = round(left - paid);
       return { ...bill, paid, toPay: round(bill.total - paid), state: payState(bill.total, paid) };
     });
+  }
+
+  // A bill as the client sees it: its products plus extra charges such as delivery.
+  // Charges are only on the bill, so the balances in Due delivery never include them.
+  function withCharges(bill) {
+    const charges = Store.data.charges.filter((c) => c.billId === bill.id);
+    const extra = sum(charges, (c) => c.amount);
+    const charged = sum(charges.filter((c) => c.paid === "Yes"), (c) => c.amount);
+    const s = bill.settled;
+    const here = s && s.way === IN_BILL && (s.billId === bill.id || (!s.billId && key(s.billNo) === key(bill.billNo)));
+    // A leftover settled in the bill pays the charges that are still open.
+    const adjusted = here ? Math.min(s.amount, round(extra - charged)) : 0;
+    const noAmount = !isOpenBill(bill) && !bill.total;
+    const productsPaid = noAmount ? bill.paid : Math.min(bill.paid, bill.total);
+    const paid = round(productsPaid + charged);
+    const toPay = round(bill.toPay + extra - charged - adjusted);
+    const grand = round(bill.total + extra);
+    const state = noAmount || !grand ? "unset" : toPay <= 0 ? "paid" : paid + adjusted > 0 ? "part" : "unpaid";
+    return { ...bill, charges, extra, adjusted, noAmount, grand, paid, toPay, productsToPay: bill.toPay, state };
   }
 
   // One account is either a client's open advance (bill = null) or one bill.
@@ -234,7 +253,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 6);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 7);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -242,15 +261,15 @@
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
       const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
       const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
-      data = { ...data, bills, payments, clients, catalog, settlements };
+      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [] };
       Store.data = data;
       Store.clients = buildClients(data);
     },
     load: async () => Store.set(await send("load", {})),
     async save(records) {
-      const { payments = [], clients = [], catalog = [], bills = [], settlements = [] } = records;
+      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [] } = records;
       // Which version of Code.gs can store these details.
-      const needs = settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");
@@ -268,7 +287,8 @@
     // Every bill of every client, with what is paid and what is still to pay.
     allBills: () => Store.clients.flatMap((client) => [...client.accounts, ...client.closed].flatMap((a) => (a.bill
       ? [{ ...a.bill, client, accountId: a.id, paid: a.paid, toPay: a.settled ? 0 : a.toPay, state: a.state, settled: a.settled }]
-      : a.bills.map((b) => ({ ...b, client, accountId: "", settled: a.settled }))))),
+      : a.bills.map((b) => ({ ...b, client, accountId: "", settled: a.settled }))))).map(withCharges),
+    bill: (id) => Store.allBills().find((b) => b.id === id),
 
     client: (id) => Store.clients.find((c) => c.id === id),
     clientByName: (name) => Store.clients.find((c) => key(c.name) === key(name)),

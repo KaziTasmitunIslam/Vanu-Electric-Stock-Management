@@ -131,6 +131,24 @@ th:last-child, td:last-child { padding-right: 20px; }
 .advance-bar i.beyond { background: var(--bad); }
 .scroll { position: relative; overflow-x: auto; }
 .scroll:focus-visible { outline-offset: -2px; }
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.invoice { max-width: 860px; margin-inline: auto; }
+.invoice header, .invoice-end { display: flex; justify-content: space-between; gap: 24px; padding: 24px; }
+.invoice header p, .invoice-to p { color: var(--muted); }
+.invoice-no { text-align: right; }
+.invoice-no b { color: var(--ink); font-weight: 600; }
+.invoice-to { padding: 0 24px 22px; }
+.invoice-to b { font-size: 18px; font-weight: 600; }
+.invoice .section-head, .invoice .empty { padding-inline: 24px; }
+.invoice-lines th:first-child, .invoice-lines td:first-child { padding-left: 24px; }
+.invoice-lines th:last-child, .invoice-lines td:last-child { padding-right: 24px; }
+.invoice-lines small { display: block; color: var(--muted); }
+.invoice-end { border-top: 1px solid var(--line); }
+.invoice-end dl { width: 320px; max-width: 100%; }
+.invoice-end dl div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
+.invoice-end dt { color: var(--muted); }
+.invoice-end .sum { font-size: 18px; font-weight: 600; }
+.invoice-end .sum dt { color: inherit; }
 .closed-title { margin: 28px 0 12px; }
 .closed { margin-bottom: 12px; }
 .closed summary { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 14px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
@@ -267,6 +285,16 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .directory td .status { display: inline-block; margin-top: 6px; }
   .directory .act { margin-top: 10px; text-align: left; }
 
+  .invoice header { gap: 12px; padding: 18px 16px; }
+  .invoice-end { flex-direction: column; padding: 18px 16px; }
+  .invoice-end dl { width: 100%; }
+  .invoice-to { padding: 0 16px 18px; }
+  .invoice .section-head, .invoice .empty { padding-inline: 16px; }
+  .invoice-lines th, .invoice-lines td { padding-inline: 5px; font-size: 14px; }
+  .invoice-lines small { font-size: 12px; }
+  .invoice-lines th:first-child, .invoice-lines td:first-child { padding-left: 16px; }
+  .invoice-lines th:last-child, .invoice-lines td:last-child { padding-right: 16px; }
+
   .account-figures { gap: 12px 28px; }
   dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   dialog.ask { width: calc(100vw - 32px); height: auto; border-radius: 10px; }
@@ -290,6 +318,17 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
 @media print {
   body { background: #fff; font-size: 12px; }
   .bar, .notice, .actions, .back, .act, .toast, thead th:last-child:has(.sr) { display: none !important; }
+  .no-print { display: none !important; }
+  .invoice { max-width: none; border: 0; }
+  .invoice, .invoice :is(p, td, th, dt, dd) { font-size: 14px; }
+  .invoice :is(small, .status) { font-size: 12px; }
+  .invoice .sum :is(dt, dd) { font-size: 16px; }
+  .invoice header, .invoice-end { padding-inline: 0; }
+  .invoice-to { padding-inline: 0; }
+  .invoice .section-head { min-height: 0; padding: 8px 0; background: none; }
+  .invoice-lines th:first-child, .invoice-lines td:first-child { padding-left: 0; }
+  .invoice-lines th:last-child, .invoice-lines td:last-child, .charges td.n { padding-right: 0; }
+  .invoice-lines tr, .invoice-end { break-inside: avoid; }
   .print-only { display: block; margin-bottom: 12px; }
   main { max-width: none; padding: 0; }
   .scroll { overflow: visible; }

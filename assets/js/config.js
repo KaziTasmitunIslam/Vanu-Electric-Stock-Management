@@ -5,5 +5,9 @@ window.VANU_CONFIG = {
   // While this is empty, the website runs in demo mode with sample data.
   API_URL: "https://script.google.com/macros/s/AKfycbyxF6IUQyWiTKEURj47P3W1jfk7EiUDGej3BlONH03igyjG07jpVSd46mbTD6JpnG3Q/exec",
 
-  CURRENCY: "৳"
+  CURRENCY: "৳",
+
+  // Printed at the top of every invoice. Leave empty to hide.
+  SHOP_ADDRESS: "",
+  SHOP_PHONE: ""
 };

@@ -681,7 +681,7 @@
         const hints = [
           unbilled.length && billNo ? `Chalan ${numbers} will be put on bill ${billNo}.` : "",
           chosen === Store.NEW_ADVANCE ? `The amount is added to the client's ${onBill ? "" : "next "}open advance.` : "",
-          chosen === Store.IN_BILL ? "No money is given back and nothing moves to a new advance." : ""
+          chosen === Store.IN_BILL ? "No money is given back. The amount pays extra charges on this bill, such as delivery." : ""
         ].filter(Boolean);
         return `<dl>
           ${onBill ? "" : `<div><dt>Left to settle</dt><dd>${money(left)}</dd></div>`}
@@ -740,6 +740,40 @@
     window.App.render();
   }
 
+  // An extra cost on a bill, such as delivery. Without an id this adds a new one.
+  function charge({ clientId, billId, id }) {
+    const old = id ? Store.data.charges.find((c) => c.id === id) : null;
+    const onBill = Store.bill(billId);
+    const recordId = id || Store.newId();
+    const names = new Map(["Delivery charge", "Labour cost", "Packing cost", ...Store.data.charges.map((c) => c.name)]
+      .map((n) => [Store.key(n), n]));
+    open({
+      title: old ? "Edit charge" : `Add charge to bill ${onBill.billNo}`,
+      submit: "Save charge",
+      body: `${field("name", "Charge", old ? old.name : "", { list: "charge-list", required: true,
+          hint: old ? "" : "For example, delivery charge" })}
+        ${field("amount", "Amount", old ? old.amount : "", { number: true, required: true })}
+        <label class="check wide"><input type="checkbox" name="paid" ${old && old.paid === "Yes" ? "checked" : ""}>
+          The client has paid this charge</label>
+        <p class="hint wide">This is only on the bill. It does not change the advance in Due delivery.</p>
+        <datalist id="charge-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
+      onRemove: old && { type: "charges", id },
+      removeText: old && `Delete ${old.name} of ${money(old.amount)} from this bill?`,
+      save(form) {
+        const name = text(form, "name", "Charge");
+        const value = amount(form.elements.amount, "Amount");
+        if (value <= 0) throw new Problem("Enter the amount.", form.elements.amount);
+        return {
+          settled: true,
+          records: { charges: [{
+            id: recordId, clientId, billId, name, amount: value, paid: form.elements.paid.checked ? "Yes" : "No"
+          }] },
+          message: "Charge saved"
+        };
+      }
+    });
+  }
+
   // Without a clientId this adds a new client.
   function client({ clientId } = {}) {
     const old = clientId ? Store.client(clientId) : null;
@@ -796,5 +830,5 @@
     });
   }
 
-  window.Forms = { advance, payment, chalan, bill, openBill, settle, undoSettle, client, product };
+  window.Forms = { advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
 })();

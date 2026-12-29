@@ -166,7 +166,11 @@
     all: ["All bills", () => true]
   };
 
-  const billActions = (b, clientId) => b.settled ? '<span class="muted">Deal complete</span>' : `
+  const invoiceLink = (b, style = "btn small") => `<a class="${style}" href="#/bills/${esc(b.id)}">Invoice</a>`;
+
+  // For the bills on a client's own page.
+  const billActions = (b, clientId) => `
+    ${invoiceLink(b)}
     ${b.toPay ? button("Receive payment", "payment", { client: clientId, bill: b.accountId || "", amount: b.toPay }, "small") : ""}
     ${button("Edit", b.kind === Store.OPEN_BILL ? "openBill" : "bill", { client: clientId, id: b.id }, "small")}`;
 
@@ -181,14 +185,70 @@
       <thead><tr><th>Bill no</th><th>Client</th><th>Bill date</th><th class="n">Bill amount</th><th class="n">Paid</th>
         <th class="n">Still to pay</th><th>Status</th><th><span class="sr">Action</span></th></tr></thead>
       <tbody>${found.sort((a, b) => b.date.localeCompare(a.date)).map((b) => `<tr>
-        <td class="who"><b>${esc(b.billNo)}</b></td>
+        <td class="who"><a href="#/bills/${esc(b.id)}">${esc(b.billNo)}</a></td>
         <td data-label="Client"><a href="#/due-delivery/${esc(b.client.id)}">${esc(b.client.name)}</a></td>
         <td data-label="Bill date">${date(b.date)}</td>
-        <td class="n" data-label="Bill amount">${b.total ? money(b.total) : "–"}</td>
-        <td class="n" data-label="Paid">${money(b.paid)}</td>
-        <td class="n key ${b.toPay ? "bad" : ""}" data-label="Still to pay">${b.total ? money(b.toPay) : "–"}</td>
+        <td class="n" data-label="Bill amount">${b.noAmount ? "–" : money(b.grand)}</td>
+        <td class="n" data-label="Paid">${money(Store.round(b.paid + b.adjusted))}</td>
+        <td class="n key ${b.toPay ? "bad" : ""}" data-label="Still to pay">${b.noAmount && !b.toPay ? "–" : money(b.toPay)}</td>
         <td>${stateMark(b.state)}</td>
-        <td class="act">${billActions(b, b.client.id)}</td></tr>`).join("")}</tbody></table>`;
+        <td class="act">${receive(b)} ${invoiceLink(b)}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  // Money for the products goes to the client's account. Charges are ticked as paid on the invoice.
+  const receive = (b, style = "small") => (b.productsToPay && !b.settled
+    ? button("Receive payment", "payment", { client: b.client.id, bill: b.accountId, amount: b.productsToPay }, style) : "");
+
+  function invoiceView(b) {
+    const { client } = b;
+    const { SHOP_ADDRESS = "", SHOP_PHONE = "" } = window.VANU_CONFIG;
+    const small = (text) => (text ? `<p>${esc(text)}</p>` : "");
+    const row = (label, value, style = "") => `<div class="${style}"><dt>${label}</dt><dd>${value}</dd></div>`;
+    const open = b.kind === Store.OPEN_BILL;
+    const products = open
+      ? `<table class="invoice-lines"><thead><tr><th>Chalan no</th><th>Product</th><th class="n">Pieces</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead>
+        <tbody>${b.chalans.flatMap((c) => c.items.map((item, i) => `<tr>
+          <td>${i ? "" : `${esc(c.chalanNo)}<small>${date(c.date)}</small>`}</td><td>${esc(item.product)}</td>
+          <td class="n">${num(item.pieces)}</td><td class="n">${item.rate ? money(item.rate) : '<span class="wait">Not set</span>'}</td>
+          <td class="n">${item.rate ? money(Store.round(item.pieces * item.rate)) : "–"}</td></tr>`)).join("")}</tbody></table>`
+      : `<table class="invoice-lines"><thead><tr><th>Product</th><th class="n">Pieces</th></tr></thead>
+        <tbody>${b.items.map((i) => `<tr><td>${esc(i.product)}</td><td class="n">${num(i.pieces)}</td></tr>`).join("")}</tbody></table>`;
+    // Charges can also be covered by a leftover that was settled in this bill.
+    const unpaidCharges = Store.sum(b.charges.filter((c) => c.paid !== "Yes"), (c) => c.amount);
+    const chargeState = (c) => (c.paid === "Yes" || b.adjusted >= unpaidCharges ? "paid" : b.adjusted ? "part" : "unpaid");
+    const add = button("Add charge", "charge", { client: client.id, bill: b.id }, "small");
+    const charges = b.charges.length
+      ? `<table class="invoice-lines charges"><thead class="sr"><tr><th>Charge</th><th>Paid</th><th>Amount</th><th>Action</th></tr></thead>
+        <tbody>${b.charges.map((c) => `<tr><td>${esc(c.name)}</td><td>${stateMark(chargeState(c))}</td>
+          <td class="n">${money(c.amount)}</td>
+          <td class="act">${button("Edit", "charge", { client: client.id, bill: b.id, id: c.id }, "link")}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="empty">No extra charges. Add one for delivery or any other cost.</p>`;
+    return `
+      <a class="back" href="#/bills">All bills</a>
+      <div class="title-row no-print"><div><h1>Bill ${esc(b.billNo)}</h1>
+          <p>To change its products, open <a href="#/due-delivery/${esc(client.id)}">${esc(client.name)}</a> in Due delivery</p></div>
+        <div class="actions">${receive(b, "")}${button("Print invoice", "print", {}, "primary")}</div></div>
+      <article class="panel invoice">
+        <header>
+          <div><h2>Vanu Electric</h2>${small(SHOP_ADDRESS)}${small(SHOP_PHONE)}</div>
+          <div class="invoice-no"><h2>Invoice</h2><p>Bill no <b>${esc(b.billNo)}</b></p><p>${date(b.date)}</p></div>
+        </header>
+        <div class="invoice-to"><p>Bill to</p><b>${esc(client.name)}</b>${small(client.person)}${small(client.phone)}${small(client.address)}</div>
+        ${sectionHead("Products")}
+        <div class="scroll" tabindex="0" role="region" aria-label="Products">${products}</div>
+        <div class="${b.charges.length ? "" : "no-print"}">${sectionHead("Extra charges", add)}${charges}</div>
+        <div class="invoice-end">
+          <div>${b.note ? `<p>${esc(b.note)}</p>` : ""}<p>${stateMark(b.state)}</p></div>
+          <dl>
+            ${row("Products", b.noAmount ? '<span class="wait">Not set</span>' : money(b.total))}
+            ${b.extra ? row("Extra charges", money(b.extra)) : ""}
+            ${row("Total", b.noAmount ? "–" : money(b.grand), "sum")}
+            ${row("Paid", money(b.paid))}
+            ${b.adjusted ? row("Settled from advance", money(b.adjusted)) : ""}
+            ${row("Still to pay", b.noAmount && !b.toPay ? "–" : money(b.toPay), `sum ${b.toPay ? "bad" : ""}`)}
+          </dl>
+        </div>
+      </article>`;
   }
 
   function billsView() {
@@ -227,7 +287,7 @@
           ${b.unrated ? `<small class="wait">Rate not set on ${plural(b.unrated, "chalan")}</small>` : ""}</td>
         <td class="n">${money(b.total)}</td><td class="n">${money(b.paid)}</td>
         <td class="n key ${b.toPay ? "bad" : ""}">${money(b.toPay)}</td><td>${stateMark(b.state)}</td>
-        <td class="act">${account.settled ? "" : billActions(b, b.clientId)}</td></tr>`).join("")}</tbody></table></div>`;
+        <td class="act">${account.settled ? invoiceLink(b) : billActions(b, b.clientId)}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
   const directoryView = (section, title, summary, action, placeholder, rows) => `
@@ -362,7 +422,7 @@
             ${status ? `<span class="status ${status[0]}">${status[1]}</span>` : ""}
             ${bill && bill.total ? stateMark(account.state) : ""}</h2>
           <p>${settled ? settledLine(settled) : bill ? `Dated ${date(bill.date)}${bill.note ? `. ${esc(bill.note)}` : ""}` : "The client chooses products as they go"}</p></div>
-        <div class="actions">${undo}${action}${bill && !settled ? button("Edit bill", "bill", { id: bill.id }, "small") : ""}</div>
+        <div class="actions">${undo}${action}${bill ? invoiceLink(bill) : ""}${bill && !settled ? button("Edit bill", "bill", { id: bill.id }, "small") : ""}</div>
       </div>
       <dl class="account-figures">
         ${figures}${settledFigure}
@@ -418,13 +478,16 @@
   const section = () => (location.hash.match(/^#\/(bills|clients|catalog)\b/) || [])[1] || "due-delivery";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
+  const billRoute = () => decodeURIComponent((location.hash.match(/^#\/bills\/([^/]+)/) || [])[1] || "");
+
   function render(go) {
     if (go && go !== location.hash) { location.hash = go; return; } // hashchange renders again
     const signedIn = Store.signedIn();
     const client = Store.client(routeId());
+    const invoice = Store.bill(billRoute());
     const notice = Store.demo
       ? "Demo mode with sample data. Nothing you enter is saved until you connect your Google Sheet (see README)."
-      : Store.outdated ? "Some new details, such as completed deals, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
+      : Store.outdated ? "Some new details, such as extra charges, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
     $("#notice").textContent = notice;
     $("#notice").hidden = !notice;
     $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +
@@ -433,7 +496,7 @@
     if (!signedIn) view.innerHTML = loginView();
     else if (state === "loading") view.innerHTML = loadingView();
     else if (state === "failed") view.innerHTML = failedView();
-    else if (section() === "bills") view.innerHTML = billsView();
+    else if (section() === "bills") view.innerHTML = invoice ? invoiceView(invoice) : billsView();
     else if (section() === "clients") view.innerHTML = clientsView();
     else if (section() === "catalog") view.innerHTML = catalogView();
     else view.innerHTML = client ? clientView(client) : listView();
@@ -442,7 +505,8 @@
       if (a.hash === `#/${section()}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
-    document.title = `${signedIn && client ? client.name : TITLES[section()]} · Vanu Electric`;
+    // The browser suggests this as the file name when an invoice is saved as PDF.
+    document.title = `${invoice ? `Bill ${invoice.billNo} ${invoice.client.name}` : signedIn && client ? client.name : TITLES[section()]} · Vanu Electric`;
     const options = (clients) => clients.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join("");
     $("#client-list").innerHTML = options(Store.clients.filter((c) => c.listed === "Yes"));
     $("#account-list").innerHTML = options(Store.clients);

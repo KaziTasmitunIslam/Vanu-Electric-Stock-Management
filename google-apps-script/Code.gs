@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 6; // the website checks this to know what the script can store
+var VERSION = 7; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -57,6 +57,16 @@ var TABLES = {
       pieces: 'Pieces', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
     },
     nums: ['pieces', 'rate', 'amount']
+  },
+  // Extra costs written on a bill only, such as a delivery charge. They never touch the advance.
+  charges: {
+    sheet: 'Extra Charges',
+    cols: {
+      id: 'Charge ID', client: 'Client', billNo: 'Bill No', name: 'Charge', amount: 'Amount', paid: 'Paid',
+      clientId: 'Client ID', billId: 'Bill ID'
+    },
+    nums: ['amount'],
+    autoCreate: true
   },
   // One row for each completed deal: how the leftover was settled, and the IDs of everything in that deal.
   settlements: {
@@ -288,7 +298,8 @@ function readAll_() {
     }),
     bills: grouped_('bills', ['clientId', 'billNo', 'date', 'note', 'kind', 'total']),
     chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note']),
-    settlements: rows_('settlements')
+    settlements: rows_('settlements'),
+    charges: rows_('charges')
   };
 }
 
@@ -303,6 +314,7 @@ function save_(records) {
   var payments = (records.payments || []).map(cleanPayment_);
   var chalans = (records.chalans || []).map(cleanChalan_);
   var settlements = (records.settlements || []).map(cleanSettlement_);
+  var charges = (records.charges || []).map(cleanCharge_); // allowed on a completed deal too
 
   var closed = closed_(now);
   // The same settlement may be sent twice after a lost connection. Its own entries are then allowed.
@@ -315,7 +327,7 @@ function save_(records) {
 
   var clientById = index_(now.clients.concat(clients));
   var billById = index_(now.bills.concat(bills));
-  bills.concat(payments, chalans, settlements).forEach(function (r) {
+  bills.concat(payments, chalans, settlements, charges).forEach(function (r) {
     if (!clientById[r.clientId]) throw fail_('That client no longer exists. Refresh the page.');
     if (r.billId && (!billById[r.billId] || billById[r.billId].clientId !== r.clientId)) {
       throw fail_('That bill no longer exists. Refresh the page.');
@@ -337,15 +349,16 @@ function save_(records) {
   catalog.forEach(function (p) { put_('catalog', p.id, [p]); });
   clients.forEach(function (c) {
     put_('clients', c.id, [c]);
-    ['payments', 'bills', 'chalans', 'settlements'].forEach(function (key) { relabel_(key, 'clientId', c.id, 'client', c.name); });
+    ['payments', 'bills', 'chalans', 'settlements', 'charges'].forEach(function (key) { relabel_(key, 'clientId', c.id, 'client', c.name); });
   });
   bills.forEach(function (b) {
     put_('bills', b.id, lines(b));
-    ['payments', 'chalans', 'settlements'].forEach(function (key) { relabel_(key, 'billId', b.id, 'billNo', b.billNo); });
+    ['payments', 'chalans', 'settlements', 'charges'].forEach(function (key) { relabel_(key, 'billId', b.id, 'billNo', b.billNo); });
   });
   payments.forEach(function (p) { put_('payments', p.id, [merge_(p, names(p), { total: round_(p.cash + p.bank) })]); });
   chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
   settlements.forEach(function (s) { put_('settlements', s.id, [merge_(s, names(s), s.billId ? {} : { billNo: s.billNo })]); });
+  charges.forEach(function (c) { put_('charges', c.id, [merge_(c, names(c))]); });
   refreshTotals_();
 
   SpreadsheetApp.flush();
@@ -391,9 +404,12 @@ function remove_(type, id) {
   var now = readAll_();
   if (closed_(now)[id]) throw fail_(CLOSED);
   function uses(field) {
-    return now.payments.concat(now.chalans, now.bills, now.settlements).some(function (r) { return r[field] === id; });
+    return now.payments.concat(now.chalans, now.bills, now.settlements, now.charges).some(function (r) { return r[field] === id; });
   }
   if (type === 'clients' && uses('clientId')) throw fail_('This client still has entries. Delete those first.');
+  if (type === 'bills' && now.charges.some(function (c) { return c.billId === id; })) {
+    throw fail_('This bill still has extra charges. Delete those first, in Bills.');
+  }
   var openBill = type === 'bills' && now.bills.some(function (b) { return b.id === id && b.kind === OPEN_BILL; });
   if (openBill) {
     // The chalans stay. They only lose the bill.
@@ -507,6 +523,15 @@ function cleanChalan_(c) {
   return {
     id: id_(c.id), clientId: id_(c.clientId), billId: c.billId ? id_(c.billId) : '',
     chalanNo: text_(c.chalanNo, 'Chalan no', true), date: date_(c.date), note: text_(c.note), items: items_(c.items)
+  };
+}
+
+function cleanCharge_(c) {
+  var amount = number_(c.amount, 'Amount');
+  if (amount <= 0) throw fail_('Enter the amount.');
+  return {
+    id: id_(c.id), clientId: id_(c.clientId), billId: id_(c.billId), name: text_(c.name, 'Charge name', true),
+    amount: amount, paid: c.paid === 'Yes' ? 'Yes' : 'No'
   };
 }
 

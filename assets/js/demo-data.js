@@ -8,6 +8,10 @@ window.VANU_DEMO = function () {
     ({ id, clientId, billId, chalanNo, date, note: "", items });
 
   return {
+    charges: [
+      { id: "demo-e1", clientId: "demo-c3", billId: "demo-b3", name: "Delivery charge", amount: 1200, paid: "No" },
+      { id: "demo-e2", clientId: "demo-c4", billId: "demo-b2", name: "Delivery charge", amount: 800, paid: "Yes" }
+    ],
     settlements: [
       { id: "demo-s1", clientId: "demo-c3", billId: "", date: "2026-11-28", billNo: "1045", way: "New advance", amount: 1596, cash: 0, bank: 0,
         bankName: "", accountNo: "", chequeNo: "", note: "", entries: "demo-b4 demo-p6 demo-d9" }
