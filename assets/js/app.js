@@ -116,26 +116,39 @@
 
   /* ---------- One client ---------- */
 
-  function ledger(account) {
-    if (!account.ledger.length) return `<p class="empty">No payments or deliveries yet.</p>`;
+  const sectionHead = (title, action = "") => `<div class="section-head"><h3>${title}</h3>${action}</div>`;
+
+  function advances(account) {
+    const { payments } = account;
+    const head = sectionHead("Advances", button("Add payment", "payment", { bill: account.id }, "small"));
+    if (!payments.length) return `${head}<p class="empty">No advance received yet.</p>`;
+    const cell = (n) => `<td class="n">${n ? money(n) : "–"}</td>`;
+    return `${head}<div class="scroll" tabindex="0" role="region" aria-label="Advances"><table class="advances">
+      <thead><tr><th>Date</th><th>Note</th><th class="n">Cash</th><th class="n">Card</th><th class="n">Amount</th>
+        <th><span class="sr">Action</span></th></tr></thead>
+      <tbody>${payments.map((p) => `<tr><td>${date(p.date)}</td><td class="note">${esc(p.note) || "–"}</td>
+        ${cell(p.cash)}${cell(p.card)}<td class="n key">${money(Store.paidOf(p))}</td>
+        <td class="act">${button("Edit", "payment", { id: p.id }, "link")}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><th scope="row" colspan="2">Total advance</th>
+        ${cell(Store.sum(payments, (p) => p.cash))}${cell(Store.sum(payments, (p) => p.card))}
+        <td class="n">${money(account.paid)}</td><td class="act"></td></tr></tfoot>
+    </table></div>`;
+  }
+
+  function deliveries(account) {
     const { bill } = account;
-    const rows = account.ledger.map(({ payment, chalan, balance }) => {
-      const left = bill ? "" : `<td class="n key ${balance < 0 ? "bad" : ""}">${money(balance)}</td>`;
+    const head = sectionHead("Deliveries", button("Add chalan", "chalan", { bill: account.id }, "small"));
+    if (!account.deliveries.length) return `${head}<p class="empty">No chalans yet.</p>`;
+    const rows = account.deliveries.map(({ chalan, left: remaining }) => {
+      const left = `<td class="n key ${remaining < 0 ? "bad" : ""}">${money(remaining)}</td>`;
       const note = (text) => (text ? `<small>${esc(text)}</small>` : "");
-      if (payment) {
-        const how = [payment.cash ? `cash ${money(payment.cash)}` : "", payment.card ? `card ${money(payment.card)}` : ""];
-        return `<tbody class="in"><tr>
-          <td>${date(payment.date)}</td><td colspan="${bill ? 3 : 5}">Advance received: ${how.filter(Boolean).join(" + ")}${note(payment.note)}</td>
-          ${bill ? "" : `<td class="n plus">+${money(Store.paidOf(payment))}</td>${left}`}
-          <td class="act">${button("Edit", "payment", { id: payment.id }, "link")}</td></tr></tbody>`;
-      }
       return `<tbody>${chalan.items.map((item, i) => {
         const last = i === chalan.items.length - 1;
         const total = Store.amountOf(chalan);
         const prices = bill ? "" : `
           <td class="n">${item.rate ? money(item.rate) : '<span class="wait">Not set</span>'}</td>
           <td class="n">${item.rate ? money(Store.round(item.pieces * item.rate)) : "–"}</td>
-          ${last ? `<td class="n">${total ? `−${money(total)}` : "–"}</td>${left}` : "<td></td><td></td>"}`;
+          ${last ? `<td class="n">${total ? money(total) : "–"}</td>${left}` : "<td></td><td></td>"}`;
         const edit = !bill && Store.unratedOf(chalan) ? "Set rate" : "Edit";
         return `<tr>
           <td>${i ? "" : date(chalan.date)}</td>
@@ -145,27 +158,27 @@
           <td class="act">${i ? "" : button(edit, "chalan", { id: chalan.id }, "link")}</td></tr>`;
       }).join("")}</tbody>`;
     }).join("");
-    return `<div class="scroll" tabindex="0" role="region" aria-label="Payments and deliveries"><table class="ledger ${bill ? "narrow" : ""}">
+    return `${head}<div class="scroll" tabindex="0" role="region" aria-label="Deliveries"><table class="ledger ${bill ? "narrow" : ""}">
       <thead><tr><th>Date</th><th>Chalan no</th><th>Product</th><th class="n">Pieces</th>
         ${bill ? "" : `<th class="n">Rate</th><th class="n">Amount</th><th class="n">Total</th><th class="n">Advance left</th>`}<th><span class="sr">Action</span></th></tr></thead>
       ${rows}</table></div>`;
   }
 
-  const billItems = (account) => `<h3>Products on this bill</h3>
+  const billItems = (account) => `${sectionHead("Products on this bill")}
     <div class="scroll" tabindex="0" role="region" aria-label="Products on this bill"><table class="bill-items">
     <thead><tr><th>Product</th><th class="n">Ordered</th><th class="n">Delivered</th><th class="n">Left</th></tr></thead>
     <tbody>${account.items.map((i) => `<tr><td>${esc(i.product)}</td>
       <td class="n">${num(i.pieces)}</td><td class="n">${num(i.done)}</td><td class="n key">${num(i.left)}</td></tr>`).join("")}</tbody>
-    </table></div><h3>Payments and deliveries</h3>`;
+    </table></div>`;
 
   function accountView(account) {
     const { bill } = account;
     const figure = (label, value, style = "") => `<div><dt>${label}</dt><dd class="${style}">${value}</dd></div>`;
     const figures = bill
-      ? figure("Advance received", money(account.paid)) + figure("Pieces ordered", num(account.pieces)) +
+      ? figure("Total advance", money(account.paid)) + figure("Pieces ordered", num(account.pieces)) +
         figure("Pieces delivered", num(account.piecesDone)) + figure("Pieces left", num(account.piecesLeft)) +
         (account.piecesOver ? figure("Over the bill", num(account.piecesOver), "bad") : "")
-      : figure("Advance", money(account.paid)) + figure("Delivered", money(account.delivered)) +
+      : figure("Total advance", money(account.paid)) + figure("Delivered", money(account.delivered)) +
         (account.over ? figure("Over advance", money(account.over), "bad") : figure("Still to deliver", money(account.due))) +
         (account.unrated ? figure("Chalans without a rate", num(account.unrated), "wait") : "");
     const status = account.over ? ["over", "Over advance"] : account.piecesOver ? ["over", "Over bill"] : account.open ? ["due", "To deliver"] : account.paid || bill ? ["done", "Complete"] : null;
@@ -174,18 +187,15 @@
         <div><h2>${bill ? `Bill ${esc(bill.billNo)}` : "Open advance"}
             ${status ? `<span class="status ${status[0]}">${status[1]}</span>` : ""}</h2>
           <p>${bill ? `Dated ${date(bill.date)}${bill.note ? `. ${esc(bill.note)}` : ""}` : "The client chooses products as they go"}</p></div>
-        <div class="actions">
-          ${bill ? button("Edit bill", "bill", { id: bill.id }, "small") : ""}
-          ${button("Add payment", "payment", { bill: account.id }, "small")}
-          ${button("Add chalan", "chalan", { bill: account.id }, "small")}
-        </div>
+        ${bill ? `<div class="actions">${button("Edit bill", "bill", { id: bill.id }, "small")}</div>` : ""}
       </div>
       <dl class="account-figures">
         ${figures}
       </dl>
       ${deliveryBar(account)}
+      ${advances(account)}
       ${bill ? billItems(account) : ""}
-      ${ledger(account)}
+      ${deliveries(account)}
     </section>`;
   }
 

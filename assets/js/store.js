@@ -86,14 +86,11 @@
     const balance = bill ? 0 : round(paid - delivered);
     const unrated = bill ? 0 : chalans.filter(unratedOf).length;
 
-    // Advances add, chalans subtract. On the same day the advance comes first.
-    let running = 0;
-    const ledger = [
-      ...payments.map((payment) => ({ date: payment.date, payment })),
-      ...chalans.map((chalan) => ({ date: chalan.date, chalan }))
-    ].sort(byDate).map((row) => {
-      running = round(running + (row.payment ? paidOf(row.payment) : -amountOf(row.chalan)));
-      return { ...row, balance: running };
+    // Each chalan is taken from the total advance, oldest first.
+    let left = paid;
+    const deliveries = chalans.map((chalan) => {
+      left = round(left - amountOf(chalan));
+      return { chalan, left };
     });
 
     const items = bill ? bill.items.map((item) => {
@@ -111,7 +108,7 @@
 
     return {
       id: bill ? bill.id : "",
-      bill, payments, chalans, ledger, items, pieces, piecesDone, piecesLeft, piecesOver,
+      bill, payments, chalans, deliveries, items, pieces, piecesDone, piecesLeft, piecesOver,
       paid, delivered, balance, unrated,
       due: Math.max(0, balance),
       over: Math.max(0, -balance),
