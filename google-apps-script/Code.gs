@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 3; // the website checks this to know what the script can store
+var VERSION = 5; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -45,9 +45,10 @@ var TABLES = {
     sheet: 'Bills',
     cols: {
       id: 'Bill ID', date: 'Bill Date', billNo: 'Bill No', client: 'Client', product: 'Product', pieces: 'Pieces',
-      rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID'
+      rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', kind: 'Bill Type', total: 'Bill Amount'
     },
-    nums: ['pieces', 'rate', 'amount']
+    nums: ['pieces', 'rate', 'amount', 'total'],
+    added: { kind: '', total: '' }
   },
   chalans: {
     sheet: 'Deliveries',
@@ -56,8 +57,27 @@ var TABLES = {
       pieces: 'Pieces', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
     },
     nums: ['pieces', 'rate', 'amount']
+  },
+  // One row for each completed deal: how the leftover was settled, and the IDs of everything in that deal.
+  settlements: {
+    sheet: 'Settlements',
+    cols: {
+      id: 'Settlement ID', date: 'Date', client: 'Client', billNo: 'Bill No', way: 'Settled By', amount: 'Amount',
+      cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No',
+      note: 'Note', clientId: 'Client ID', billId: 'Bill ID', entries: 'Entry IDs'
+    },
+    nums: ['amount', 'cash', 'bank'],
+    autoCreate: true
   }
 };
+
+// "New advance" moves the leftover into the client's next open advance. "None" means nothing was left.
+var WAYS = ['Cashback', 'New advance', 'None'];
+
+// "Open advance" bills are written later for chalans that were already delivered.
+// Their chalans carry the Bill ID, and the bill amount is the total of those chalans.
+// "Fixed" bills list their products from the start.
+var OPEN_BILL = 'Open advance';
 
 /* ---------- Menu inside Google Sheets ---------- */
 
@@ -249,7 +269,7 @@ function grouped_(key, fields) {
       fields.forEach(function (f) { record[f] = row[f]; });
       list.push(record);
     }
-    record.items.push({ product: row.product, pieces: row.pieces, rate: row.rate });
+    if (row.product) record.items.push({ product: row.product, pieces: row.pieces, rate: row.rate });
   });
   return list;
 }
@@ -265,8 +285,9 @@ function readAll_() {
         bankName: p.bankName, accountNo: p.accountNo, chequeNo: p.chequeNo, note: p.note
       };
     }),
-    bills: grouped_('bills', ['clientId', 'billNo', 'date', 'note']),
-    chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note'])
+    bills: grouped_('bills', ['clientId', 'billNo', 'date', 'note', 'kind', 'total']),
+    chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note']),
+    settlements: rows_('settlements')
   };
 }
 
@@ -280,10 +301,17 @@ function save_(records) {
   var bills = (records.bills || []).map(cleanBill_);
   var payments = (records.payments || []).map(cleanPayment_);
   var chalans = (records.chalans || []).map(cleanChalan_);
+  var settlements = (records.settlements || []).map(cleanSettlement_);
+
+  var closed = closed_(now);
+  bills.concat(payments, chalans).forEach(function (r) {
+    if (closed[r.id] || closed[r.billId]) throw fail_(CLOSED);
+  });
+  settlements.forEach(function (s) { checkSettlement_(s, now, closed); });
 
   var clientById = index_(now.clients.concat(clients));
   var billById = index_(now.bills.concat(bills));
-  bills.concat(payments, chalans).forEach(function (r) {
+  bills.concat(payments, chalans, settlements).forEach(function (r) {
     if (!clientById[r.clientId]) throw fail_('That client no longer exists. Refresh the page.');
     if (r.billId && (!billById[r.billId] || billById[r.billId].clientId !== r.clientId)) {
       throw fail_('That bill no longer exists. Refresh the page.');
@@ -294,38 +322,98 @@ function save_(records) {
     return { client: clientById[r.clientId].name, billNo: r.billId ? billById[r.billId].billNo : '' };
   }
   function lines(r) {
-    return r.items.map(function (item) {
-      return merge_(r, names(r), r.billNo ? { billNo: r.billNo } : {}, item, { amount: round_(item.pieces * item.rate) });
+    var shared = merge_(r, names(r), r.billNo ? { billNo: r.billNo } : {});
+    if (!r.items.length) return [shared];
+    return r.items.map(function (item, i) {
+      // The bill amount goes on the first line only, so adding up the column stays right.
+      return merge_(shared, item, { amount: round_(item.pieces * item.rate) }, i ? { total: '' } : {});
     });
   }
 
   catalog.forEach(function (p) { put_('catalog', p.id, [p]); });
   clients.forEach(function (c) {
     put_('clients', c.id, [c]);
-    ['payments', 'bills', 'chalans'].forEach(function (key) { relabel_(key, 'clientId', c.id, 'client', c.name); });
+    ['payments', 'bills', 'chalans', 'settlements'].forEach(function (key) { relabel_(key, 'clientId', c.id, 'client', c.name); });
   });
   bills.forEach(function (b) {
     put_('bills', b.id, lines(b));
-    ['payments', 'chalans'].forEach(function (key) { relabel_(key, 'billId', b.id, 'billNo', b.billNo); });
+    ['payments', 'chalans', 'settlements'].forEach(function (key) { relabel_(key, 'billId', b.id, 'billNo', b.billNo); });
   });
   payments.forEach(function (p) { put_('payments', p.id, [merge_(p, names(p), { total: round_(p.cash + p.bank) })]); });
   chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
+  settlements.forEach(function (s) { put_('settlements', s.id, [merge_(s, names(s))]); });
+  refreshTotals_();
 
   SpreadsheetApp.flush();
   return readAll_();
 }
 
+var CLOSED = 'This deal is complete. Undo it first, then make the change.';
+
+/** Which settlement each entry of a completed deal belongs to. */
+function closed_(now) {
+  var closed = {};
+  now.settlements.forEach(function (s) {
+    s.entries.split(' ').forEach(function (id) { if (id) closed[id] = s.id; });
+  });
+  return closed;
+}
+
+/** Refuses a settlement made from an old copy of the page. */
+function checkSettlement_(s, now, closed) {
+  var changed = 'This account has changed. Press Refresh and settle it again.';
+  var mine = {};
+  s.entries.split(' ').forEach(function (id) {
+    if (closed[id] && closed[id] !== s.id) throw fail_(changed);
+    mine[id] = true;
+  });
+  if (closed[s.id]) throw fail_(CLOSED);
+  if (s.billId) {
+    if (!mine[s.billId]) throw fail_(changed);
+    return;
+  }
+  function own(list) { return list.filter(function (r) { return mine[r.id] && r.clientId === s.clientId; }); }
+  var left = 0;
+  own(now.payments).forEach(function (p) { left += p.cash + p.bank; });
+  own(now.settlements).forEach(function (c) { if (c.way === 'New advance') left += c.amount; });
+  own(now.chalans).forEach(function (c) {
+    c.items.forEach(function (i) { left -= round_(i.pieces * i.rate); });
+  });
+  if (round_(left) !== s.amount) throw fail_(changed);
+}
+
 function remove_(type, id) {
   if (!TABLES[type]) throw fail_('Unknown record type.');
   var now = readAll_();
+  if (closed_(now)[id]) throw fail_(CLOSED);
   function uses(field) {
-    return now.payments.concat(now.chalans, now.bills).some(function (r) { return r[field] === id; });
+    return now.payments.concat(now.chalans, now.bills, now.settlements).some(function (r) { return r[field] === id; });
   }
   if (type === 'clients' && uses('clientId')) throw fail_('This client still has entries. Delete those first.');
-  if (type === 'bills' && uses('billId')) throw fail_('This bill still has payments or chalans. Delete those first.');
+  var openBill = type === 'bills' && now.bills.some(function (b) { return b.id === id && b.kind === OPEN_BILL; });
+  if (openBill) {
+    // The chalans stay. They only lose the bill.
+    relabel_('chalans', 'billId', id, 'billNo', '');
+    relabel_('chalans', 'billId', id, 'billId', '');
+  } else if (type === 'bills' && uses('billId')) throw fail_('This bill still has payments or chalans. Delete those first.');
   put_(type, id, []);
+  refreshTotals_();
   SpreadsheetApp.flush();
   return readAll_();
+}
+
+/** Keeps the Bill Amount of open advance bills equal to the total of their chalans. */
+function refreshTotals_() {
+  var totals = {};
+  rows_('chalans').forEach(function (c) {
+    if (c.billId) totals[c.billId] = round_((totals[c.billId] || 0) + round_(c.pieces * c.rate));
+  });
+  var t = open_('bills');
+  t.values.forEach(function (row, i) {
+    if (i === 0 || row[t.at.kind] !== OPEN_BILL) return;
+    var total = totals[String(row[t.at.id])] || 0;
+    if (row[t.at.total] !== total) t.sheet.getRange(i + 1, t.at.total + 1).setNumberFormat('#,##0.##').setValue(total);
+  });
 }
 
 /** Writes the new rows first and only then deletes the old ones, so a failure never loses data. */
@@ -403,9 +491,11 @@ function cleanPayment_(p) {
 }
 
 function cleanBill_(b) {
+  var open = b.kind === OPEN_BILL;
   return {
+    kind: open ? OPEN_BILL : 'Fixed', total: open ? 0 : number_(b.total, 'Bill amount'),
     id: id_(b.id), clientId: id_(b.clientId), billNo: text_(b.billNo, 'Bill no', true),
-    date: date_(b.date), note: text_(b.note), items: items_(b.items)
+    date: date_(b.date), note: text_(b.note), items: open ? [] : items_(b.items)
   };
 }
 
@@ -413,6 +503,25 @@ function cleanChalan_(c) {
   return {
     id: id_(c.id), clientId: id_(c.clientId), billId: c.billId ? id_(c.billId) : '',
     chalanNo: text_(c.chalanNo, 'Chalan no', true), date: date_(c.date), note: text_(c.note), items: items_(c.items)
+  };
+}
+
+function cleanSettlement_(s) {
+  if (WAYS.indexOf(s.way) < 0) throw fail_('Choose how to settle.');
+  var cashback = s.way === 'Cashback';
+  var cash = cashback ? number_(s.cash, 'Cash') : 0;
+  var bank = cashback ? number_(s.bank, 'Bank amount') : 0;
+  var amount = cashback ? round_(cash + bank) : s.way === 'None' ? 0 : number_(s.amount, 'Amount');
+  if (s.way !== 'None' && amount <= 0) throw fail_('Enter the amount.');
+  var entries = String(s.entries || '').split(' ').filter(String).map(id_).join(' ');
+  if (!entries) throw fail_('There is nothing to settle.');
+  if (entries.length > 49000) throw fail_('This deal has too many entries to complete.'); // one cell holds 50,000 characters
+  return {
+    id: id_(s.id), clientId: id_(s.clientId), billId: s.billId ? id_(s.billId) : '', date: date_(s.date),
+    way: s.way, amount: amount, cash: cash, bank: bank,
+    bankName: bank ? text_(s.bankName, 'Bank name', true) : '',
+    accountNo: bank ? text_(s.accountNo) : '', chequeNo: bank ? text_(s.chequeNo) : '',
+    note: text_(s.note), entries: entries
   };
 }
 

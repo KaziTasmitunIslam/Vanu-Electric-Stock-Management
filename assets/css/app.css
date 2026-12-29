@@ -118,6 +118,11 @@ th:last-child, td:last-child { padding-right: 20px; }
 .status.due { background: var(--accent-pale); color: #07473d; }
 .status.done { background: var(--hover); color: var(--muted); }
 .status.over { background: var(--bad-pale); color: var(--bad); }
+.status.part { background: #fbf0d9; color: var(--warn); }
+.callout { padding: 12px 20px; color: var(--warn); }
+.written { min-width: 940px; }
+.written td, .bills td { vertical-align: middle; }
+.bills .who { width: auto; }
 .account-figures { display: flex; flex-wrap: wrap; gap: 12px 44px; padding: 16px 20px; }
 .account-figures dd { font-size: 18px; font-weight: 600; }
 .advance-bar { display: flex; height: 14px; margin: 0 20px 16px; border-radius: 4px; background: var(--accent-pale); overflow: hidden; }
@@ -126,6 +131,14 @@ th:last-child, td:last-child { padding-right: 20px; }
 .advance-bar i.beyond { background: var(--bad); }
 .scroll { position: relative; overflow-x: auto; }
 .scroll:focus-visible { outline-offset: -2px; }
+.closed-title { margin: 28px 0 12px; }
+.closed { margin-bottom: 12px; }
+.closed summary { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 14px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.closed summary::before { content: "+"; width: 10px; color: var(--muted); }
+.closed[open] summary::before { content: "–"; }
+.closed summary:hover { background: var(--hover); }
+.closed summary span, .muted { color: var(--muted); }
+.closed[open] summary { margin-bottom: 8px; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 58px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--ground); }
 .section-head .btn { background: var(--surface); }
 .section-head .btn:hover { background: var(--hover); }
@@ -133,7 +146,7 @@ th:last-child, td:last-child { padding-right: 20px; }
 .advances td { white-space: nowrap; }
 .advances .details { width: 36%; white-space: normal; overflow-wrap: anywhere; }
 .advances tfoot th, .advances tfoot td { padding-block: 13px; border-top: 1px solid var(--line-strong); color: var(--ink); font-size: 16px; font-weight: 600; }
-.ledger { min-width: 860px; }
+.ledger { min-width: 940px; }
 .ledger tbody tr + tr td { border-top: 0; padding-top: 0; }
 .ledger td:nth-child(1), .ledger td:nth-child(2) { white-space: nowrap; }
 
@@ -161,6 +174,10 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .choice span { color: var(--muted); font-size: 15px; }
 .choice b { display: block; color: var(--ink); font-size: 16px; font-weight: 500; }
 .bill-part .pair { margin-bottom: 16px; }
+.picks .check { padding: 9px 12px; border: 1px solid var(--line); }
+.picks .check + .check { border-top: 0; }
+.picks b { margin-left: auto; font-weight: 500; }
+.picks .off { color: var(--muted); cursor: default; }
 .line { display: grid; grid-template-columns: minmax(0, 1fr) 84px 100px 104px 36px; gap: 8px; align-items: center; margin-bottom: 8px; }
 .line-head { margin-bottom: 4px; color: var(--muted); font-size: 14px; }
 .line-head span:nth-child(n + 2), .l-pieces, .l-rate, .l-amount { text-align: right; }
@@ -246,6 +263,8 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .directory .who { width: auto; }
   .directory td[data-label] { color: var(--muted); font-size: 15px; }
   .directory td[data-label]::before { content: attr(data-label) ": "; }
+  .directory td.n { text-align: left; }
+  .directory td .status { display: inline-block; margin-top: 6px; }
   .directory .act { margin-top: 10px; text-align: left; }
 
   .account-figures { gap: 12px 28px; }
@@ -274,7 +293,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .print-only { display: block; margin-bottom: 12px; }
   main { max-width: none; padding: 0; }
   .scroll { overflow: visible; }
-  .ledger, .bill-items, .advances { min-width: 0; }
+  .ledger, .bill-items, .advances, .written { min-width: 0; }
   .section-head .btn { display: none; }
   .ledger tbody { break-inside: avoid; }
   .advance-bar, .advance-bar i { print-color-adjust: exact; }

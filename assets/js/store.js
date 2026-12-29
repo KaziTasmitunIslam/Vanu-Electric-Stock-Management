@@ -4,7 +4,7 @@
 
   const API_URL = (window.VANU_CONFIG.API_URL || "").trim();
   const TOKEN_KEY = "vanu-electric-token";
-  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [] };
+  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [] };
 
   const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const sum = (list, pick) => round(list.reduce((total, x) => total + pick(x), 0));
@@ -59,6 +59,9 @@
         }
       }
     }
+    if (action === "remove" && body.type === "bills") {
+      demo.chalans = demo.chalans.map((c) => (c.billId === body.id ? { ...c, billId: "" } : c));
+    }
     if (action === "remove") demo[body.type] = demo[body.type].filter((r) => r.id !== body.id);
     return structuredClone(demo);
   }
@@ -73,13 +76,31 @@
   const unratedOf = (record) => record.items.filter((i) => !i.rate).length;
   // How a catalog product is written on bills and chalans.
   const label = (product) => [product.name, product.size].filter(Boolean).join(" ");
-  const paidOf = (payment) => round(payment.cash + payment.bank);
+  const paidOf = (payment) => round(payment.cash + payment.bank + (payment.carried || 0));
   const byDate = (a, b) => a.date.localeCompare(b.date);
   const byNumber = (a, b) => a.chalanNo.localeCompare(b.chalanNo, undefined, { numeric: true });
 
+  // An open advance bill is written later, for chalans that were already delivered.
+  // A fixed bill lists its products from the start and has an account of its own.
+  const OPEN_BILL = "Open advance";
+  const NEW_ADVANCE = "New advance";
+  const isOpenBill = (bill) => bill.kind === OPEN_BILL;
+
+  const payState = (total, paid) => (total <= 0 ? "unset" : paid >= total ? "paid" : paid > 0 ? "part" : "unpaid");
+
+  // Pays the oldest bill first from the money received, then the next one.
+  function payBills(bills, received) {
+    let left = received;
+    return [...bills].sort((a, b) => byDate(a, b) || a.billNo.localeCompare(b.billNo, undefined, { numeric: true })).map((bill) => {
+      const paid = Math.min(bill.total, left);
+      left = round(left - paid);
+      return { ...bill, paid, toPay: round(bill.total - paid), state: payState(bill.total, paid) };
+    });
+  }
+
   // One account is either a client's open advance (bill = null) or one bill.
   // An open advance is counted in money. A bill has no rates, so it is counted in pieces.
-  function buildAccount(bill, payments, chalans) {
+  function buildAccount(bill, payments, chalans, openBills = []) {
     payments = [...payments].sort(byDate);
     chalans = [...chalans].sort((a, b) => byDate(a, b) || byNumber(a, b));
 
@@ -108,9 +129,20 @@
     // Pieces beyond the bill, including products that are not on it.
     const piecesOver = bill ? round(piecesDone - (pieces - piecesLeft)) : 0;
 
+    const bills = payBills(openBills.map((b) => {
+      const own = chalans.filter((c) => c.billId === b.id);
+      return { ...b, chalans: own, total: sum(own, amountOf), unrated: own.filter(unratedOf).length };
+    }), paid);
+    const billed = new Set(openBills.map((b) => b.id));
+
     return {
       id: bill ? bill.id : "",
-      bill, payments, chalans, deliveries, items, pieces, piecesDone, piecesLeft, piecesOver,
+      bill, bills,
+      // Everything this account holds, kept when the deal is completed.
+      entries: [...(bill ? [bill] : openBills), ...payments, ...chalans].map((r) => r.id),
+      unbilled: bill ? [] : chalans.filter((c) => !billed.has(c.billId)),
+      toPay: bill ? Math.max(0, round(bill.total - paid)) : Math.max(0, -balance),
+      state: bill ? payState(bill.total, paid) : "", payments, chalans, deliveries, items, pieces, piecesDone, piecesLeft, piecesOver,
       paid, delivered, balance, unrated,
       due: Math.max(0, balance),
       over: Math.max(0, -balance),
@@ -118,12 +150,34 @@
     };
   }
 
+  // A leftover moved to a new advance counts as money received there. It keeps the settlement's ID.
+  const carriedPayment = (s) => ({ id: s.id, date: s.date, cash: 0, bank: 0, carried: s.amount, note: "" });
+
   function buildClients(data) {
     return data.clients.map((client) => {
       const mine = (list) => list.filter((r) => r.clientId === client.id);
-      const payments = mine(data.payments);
-      const chalans = mine(data.chalans);
-      const bills = mine(data.bills).sort(byDate);
+      const settlements = mine(data.settlements);
+      const everyPayment = [...mine(data.payments), ...settlements.filter((s) => s.way === NEW_ADVANCE).map(carriedPayment)];
+      const everyChalan = mine(data.chalans);
+      const everyBill = mine(data.bills).sort(byDate);
+
+      // Completed deals are set aside. What is left is the client's current business.
+      const done = new Set(settlements.flatMap((s) => s.entries));
+      const closed = settlements.map((s) => {
+        const inside = (list) => list.filter((r) => s.entries.includes(r.id));
+        const account = buildAccount(
+          s.billId ? everyBill.find((b) => b.id === s.billId) || null : null,
+          inside(everyPayment), inside(everyChalan), s.billId ? [] : inside(everyBill)
+        );
+        return { ...account, settled: { ...s, locked: done.has(s.id) } };
+      }).sort((a, b) => b.settled.date.localeCompare(a.settled.date));
+
+      const current = (list) => list.filter((r) => !done.has(r.id));
+      const payments = current(everyPayment);
+      const chalans = current(everyChalan);
+      const allBills = current(everyBill);
+      const openBills = allBills.filter(isOpenBill);
+      const bills = allBills.filter((b) => !isOpenBill(b));
       const known = new Set(bills.map((b) => b.id));
       const loose = (r) => !known.has(r.billId);
 
@@ -132,18 +186,19 @@
         payments.filter((p) => p.billId === bill.id),
         chalans.filter((c) => c.billId === bill.id)
       ));
-      if (payments.some(loose) || chalans.some(loose) || !bills.length) {
-        accounts.unshift(buildAccount(null, payments.filter(loose), chalans.filter(loose)));
+      if (payments.some(loose) || chalans.some(loose) || openBills.length || !bills.length) {
+        accounts.unshift(buildAccount(null, payments.filter(loose), chalans.filter(loose), openBills));
       }
 
-      const dates = chalans.map((c) => c.date).sort();
+      const dates = everyChalan.map((c) => c.date).sort();
       return {
         ...client,
-        accounts,
+        accounts, closed,
         paid: sum(accounts, (a) => a.paid),
         delivered: sum(accounts, (a) => a.delivered),
         due: sum(accounts, (a) => a.due),
         over: sum(accounts, (a) => a.over),
+        toPay: sum(accounts, (a) => a.toPay),
         unrated: sum(accounts, (a) => a.unrated),
         pieces: sum(accounts, (a) => a.pieces),
         piecesDone: sum(accounts, (a) => a.piecesDone),
@@ -151,7 +206,7 @@
         piecesOver: sum(accounts, (a) => a.piecesOver),
         open: accounts.some((a) => a.open),
         lastDelivery: dates[dates.length - 1] || "",
-        entries: payments.length + chalans.length + bills.length
+        entries: everyPayment.length + everyChalan.length + everyBill.length
       };
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -162,7 +217,7 @@
     demo: !API_URL,
     data: EMPTY,
     clients: [],
-    label, round, sum, key, newId, amountOf, piecesOf, unratedOf, paidOf,
+    label, OPEN_BILL, NEW_ADVANCE, payBills, round, sum, key, newId, amountOf, piecesOf, unratedOf, paidOf,
 
     signedIn: () => !API_URL || Boolean(localStorage.getItem(TOKEN_KEY)),
     async login(password) {
@@ -178,25 +233,41 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 3);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 5);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
       const clients = data.clients.map((c) => ({ person: "", ...c, listed: c.listed === "No" ? "No" : "Yes" }));
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
-      data = { ...data, payments, clients, catalog };
+      const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
+      const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
+      data = { ...data, bills, payments, clients, catalog, settlements };
       Store.data = data;
       Store.clients = buildClients(data);
     },
     load: async () => Store.set(await send("load", {})),
     async save(records) {
-      const { payments = [], clients = [], catalog = [] } = records;
-      if (Store.outdated && (catalog.length || clients.length || payments.some((p) => p.bank))) {
+      const { payments = [], clients = [], catalog = [], bills = [], settlements = [] } = records;
+      // Which version of Code.gs can store these details.
+      const needs = settlements.length ? 5 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+        : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
+      if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");
       }
       Store.set(await send("save", { records }));
     },
     remove: async (type, id) => Store.set(await send("remove", { type, id })),
+
+    // The account a payment or chalan belongs to: a fixed bill's ID, or "" for the open advance.
+    accountId(record) {
+      const bill = Store.data.bills.find((b) => b.id === record.billId);
+      return bill && !isOpenBill(bill) ? bill.id : "";
+    },
+
+    // Every bill of every client, with what is paid and what is still to pay.
+    allBills: () => Store.clients.flatMap((client) => [...client.accounts, ...client.closed].flatMap((a) => (a.bill
+      ? [{ ...a.bill, client, accountId: a.id, paid: a.paid, toPay: a.settled ? 0 : a.toPay, state: a.state, settled: a.settled }]
+      : a.bills.map((b) => ({ ...b, client, accountId: "", settled: a.settled }))))),
 
     client: (id) => Store.clients.find((c) => c.id === id),
     clientByName: (name) => Store.clients.find((c) => key(c.name) === key(name)),

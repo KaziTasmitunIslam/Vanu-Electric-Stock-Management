@@ -52,12 +52,22 @@ password and no client data in it. Never write the password in any of these file
 | A client pays more money | Open the client, then **Add payment** |
 | Goods go out | **Add chalan**. On an open advance you can leave the rate empty |
 | The rate is decided later | Open the client and press **Set rate** on that chalan |
+| The advance is used up | Open the client and press **Write bill**. Enter the bill no and date, and tick its chalans |
+| A small amount of product is left at the end | Open the client and press **Settle and complete**. Choose **Cashback** or **Move to new advance** |
+| A client pays what was left on a bill | **Bills**, then **Receive payment** |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces.
 A chalan without a rate is not taken from the advance until you set it. In the Google Sheet it shows as rate 0.
 
 A chalan can go over the advance or the bill. The website warns you but still lets you save it.
+
+**Bills** shows every bill as paid, part paid or not paid. For an open advance, the bill amount is the total of its
+chalans, and the money received pays the oldest bill first. For a bill with fixed products, fill in **Bill amount**
+if you want to track what is still to pay.
+
+A completed deal moves to **Completed deals** at the bottom of the client's page and can no longer be changed. Press
+**Undo** there to open it again. The **Settlements** tab in the sheet keeps one row for each completed deal.
 
 **Clients** keeps each company with an optional contact name, number and address. **Catalog** keeps each product
 with its size. The forms suggest what is saved there. If you type something new, the website asks whether to save it.

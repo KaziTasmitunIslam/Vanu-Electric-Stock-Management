@@ -8,6 +8,10 @@ window.VANU_DEMO = function () {
     ({ id, clientId, billId, chalanNo, date, note: "", items });
 
   return {
+    settlements: [
+      { id: "demo-s1", clientId: "demo-c3", billId: "", date: "2026-11-28", way: "New advance", amount: 1596, cash: 0, bank: 0,
+        bankName: "", accountNo: "", chequeNo: "", note: "", entries: "demo-p6 demo-d9" }
+    ],
     catalog: [
       { id: "demo-i1", name: "Ceiling fan", size: "56 inch" },
       { id: "demo-i2", name: "Exhaust fan", size: "10 inch" },
@@ -22,17 +26,19 @@ window.VANU_DEMO = function () {
       { id: "demo-c4", name: "Shapla Enterprise", phone: "01700-000004", address: "Sample address 4", note: "" }
     ],
     bills: [
-      { id: "demo-b1", clientId: "demo-c2", billNo: "1042", date: "2026-11-18", note: "", items: [
+      { id: "demo-b1", clientId: "demo-c2", billNo: "1042", date: "2026-11-18", note: "", kind: "Fixed", total: 300000, items: [
         item("Ceiling fan 56 inch", 60), item("Water pump motor 1 HP", 8), item("Wire 1.5 rm coil", 25)
       ] },
-      { id: "demo-b2", clientId: "demo-c4", billNo: "1037", date: "2026-11-05", note: "", items: [
+      { id: "demo-b2", clientId: "demo-c4", billNo: "1037", date: "2026-11-05", note: "", kind: "Fixed", total: 43500, items: [
         item("Exhaust fan 10 inch", 30)
-      ] }
+      ] },
+      { id: "demo-b3", clientId: "demo-c3", billNo: "1049", date: "2026-12-05", note: "", kind: "Open advance", total: 0, items: [] }
     ],
     payments: [
       pay("demo-p1", "demo-c1", "", "2026-11-10", 150000, 50000, "Dutch-Bangla Bank", "000-000-0001"),
       pay("demo-p2", "demo-c1", "", "2026-12-12", 0, 80000, "Islami Bank Bangladesh", "", "0000123"),
       pay("demo-p3", "demo-c2", "demo-b1", "2026-11-18", 200000, 83950, "Sonali Bank", "", "0000456"),
+      pay("demo-p6", "demo-c3", "", "2026-11-12", 50000),
       pay("demo-p4", "demo-c3", "", "2026-12-01", 60000),
       pay("demo-p5", "demo-c4", "demo-b2", "2026-11-05", 43500)
     ],
@@ -43,7 +49,8 @@ window.VANU_DEMO = function () {
       chalan("demo-d4", "demo-c2", "demo-b1", "2309", "2026-11-22", item("Ceiling fan 56 inch", 25), item("Wire 1.5 rm coil", 10)),
       chalan("demo-d5", "demo-c2", "demo-b1", "2337", "2026-12-09", item("Ceiling fan 56 inch", 15), item("Water pump motor 1 HP", 4)),
       chalan("demo-d8", "demo-c1", "", "2352", "2026-12-24", item("Exhaust fan 10 inch", 12)),
-      chalan("demo-d6", "demo-c3", "", "2329", "2026-12-04", item("Table fan 16 inch", 28, 2300)),
+      chalan("demo-d9", "demo-c3", "", "2314", "2026-11-25", item("Water pump motor 1 HP", 6, 7400), item("Wire 1.5 rm coil", 2, 2002)),
+      chalan("demo-d6", "demo-c3", "demo-b3", "2329", "2026-12-04", item("Table fan 16 inch", 28, 2300)),
       chalan("demo-d7", "demo-c4", "demo-b2", "2305", "2026-11-19", item("Exhaust fan 10 inch", 30))
     ]
   };

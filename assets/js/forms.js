@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { $, $$, esc, num, money, date, today, readNumber, toast, ask, askNew } = window.UI;
+  const { $, $$, esc, num, money, date, today, plural, readNumber, toast, ask, askNew } = window.UI;
   const Store = window.Store;
   const dialog = $("#form-dialog");
 
@@ -331,6 +331,14 @@
     return client;
   }
 
+  const BILL_HINT = "Fill this in to see whether the bill is fully paid";
+
+  function billTwin(form, id) {
+    const no = Store.key(form.elements.billNo.value);
+    const twin = no && Store.allBills().find((b) => b.id !== id && Store.key(b.billNo) === no);
+    return twin ? `<ul class="warnings"><li>Bill ${esc(twin.billNo)} is already used for ${esc(twin.client.name)}.</li></ul>` : "";
+  }
+
   /* ---------- New advance ---------- */
 
   function advance({ clientId } = {}) {
@@ -357,7 +365,8 @@
         </fieldset>
         <div class="bill-part wide">
           <div class="pair">${field("billNo", "Bill no", "", { required: true })}
-          ${field("billDate", "Bill date", today(), { type: "date", required: true })}</div>
+          ${field("billDate", "Bill date", today(), { type: "date", required: true })}
+          ${field("billTotal", "Bill amount", "", { number: true, wide: true, hint: BILL_HINT })}</div>
           ${lines([], false)}
         </div>
         ${field("date", "Date received", today(), { type: "date", required: true })}
@@ -370,8 +379,10 @@
         const extra = $("[data-new-client]", form);
         if (extra) extra.hidden = Boolean(match);
         const received = livePaid(form);
+        const total = bill && readNumber(form.elements.billTotal.value) || 0;
         return `<dl>
           <div><dt>Advance received</dt><dd>${money(received)}</dd></div>
+          ${total ? `<div><dt>Still to pay</dt><dd>${money(Math.max(0, Store.round(total - received)))}</dd></div>` : ""}
           ${bill ? `<div><dt>Pieces on this bill</dt><dd>${num(Store.piecesOf({ items: draftItems(form) }))}</dd></div>` : ""}
         </dl>${!known && match ? `<p class="hint">${esc(match.name)} is already a client. This will be added to their account.</p>` : ""}`;
       },
@@ -388,6 +399,7 @@
           const billNo = text(form, "billNo", "Bill no");
           records.bills.push({
             id: ids.bill, clientId: client.id, billNo, date: text(form, "billDate", "Bill date"), note: "",
+            kind: "Fixed", total: amount(form.elements.billTotal, "Bill amount"),
             items: readBillItems(form)
           });
         }
@@ -402,16 +414,16 @@
 
   /* ---------- Payment ---------- */
 
-  function payment({ clientId, billId = "", id }) {
+  function payment({ clientId, billId = "", id, amount: due }) {
     const old = id ? Store.data.payments.find((p) => p.id === id) : null;
     const client = Store.client(clientId);
     const recordId = id || Store.newId();
     open({
       title: old ? "Edit payment" : `Add payment from ${client.name}`,
       submit: "Save payment",
-      body: `${accountField(client, old ? old.billId : billId)}
+      body: `${accountField(client, old ? Store.accountId(old) : billId)}
         ${field("date", "Date received", old ? old.date : today(), { type: "date", required: true })}
-        ${paidBy(old || undefined)}
+        ${paidBy(old || (due ? { cash: Number(due), bank: 0 } : undefined))}
         ${field("note", "Note", old ? old.note : "", { wide: true })}`,
       onRemove: old && { type: "payments", id },
       removeText: old && `Delete the payment of ${money(Store.paidOf(old))} on ${date(old.date)}?`,
@@ -451,7 +463,7 @@
       submit: "Save chalan",
       body: `
         ${fixed ? "" : field("client", "Client", "", { list: "account-list", required: true, wide: true })}
-        <div class="wide" data-account>${accountField(fixed, old ? old.billId : billId || (fixed ? pick(fixed) : ""))}</div>
+        <div class="wide" data-account>${accountField(fixed, old ? Store.accountId(old) : billId || (fixed ? pick(fixed) : ""))}</div>
         ${field("chalanNo", "Chalan no", old ? old.chalanNo : "", { required: true })}
         ${field("date", "Delivery date", old ? old.date : today(), { type: "date", required: true })}
         ${lines(old ? old.items : [], true)}
@@ -483,13 +495,13 @@
         const items = draftItems(form);
         const total = Store.amountOf({ items });
         const unrated = items.filter((i) => (i.product || i.pieces) && !i.rate).length;
-        const sameAccount = old && chosen && old.billId === chosen.id;
+        const sameAccount = old && chosen && Store.accountId(old) === chosen.id;
         const before = Store.round((chosen ? chosen.balance : 0) + (sameAccount ? Store.amountOf(old) : 0));
         const after = Store.round(before - total);
         $("[data-line=fill]", form).hidden = !(chosen && chosen.items.some((i) => i.left > 0));
 
         const warnings = [];
-        if (!onABill && current(form) && total > 0 && after < 0) warnings.push(`This is ${money(-after)} more than the advance left.`);
+        if (!onABill && current(form) && total > 0 && after < 0) warnings.push(`This is ${money(-after)} more than the advance left. The client can pay it later.`);
         if (chosen && chosen.bill) {
           const typed = new Map();
           items.filter((i) => i.product).forEach((i) => {
@@ -522,7 +534,9 @@
         return {
           knownItems: [...(old ? old.items : []), ...(chosen ? chosen.items : [])],
           records: { chalans: [{
-            id: recordId, clientId: client.id, billId: form.elements.billId.value,
+            id: recordId, clientId: client.id,
+            // A chalan that is already on an open advance bill stays on it.
+            billId: form.elements.billId.value || (old && !Store.accountId(old) ? old.billId : ""),
             chalanNo: text(form, "chalanNo", "Chalan no"), date: text(form, "date", "Delivery date"),
             items: readItems(form), note: text(form, "note")
           }] },
@@ -542,6 +556,7 @@
       submit: "Save bill",
       body: `${field("billNo", "Bill no", old.billNo, { required: true })}
         ${field("date", "Bill date", old.date, { type: "date", required: true })}
+        ${field("billTotal", "Bill amount", old.total || "", { number: true, wide: true, hint: BILL_HINT })}
         ${lines(old.items, false)}
         ${field("note", "Note", old.note, { wide: true })}`,
       onRemove: { type: "bills", id },
@@ -550,12 +565,145 @@
       save: (form) => ({
         records: { bills: [{
           id, clientId, billNo: text(form, "billNo", "Bill no"), date: text(form, "date", "Bill date"),
+          kind: "Fixed", total: amount(form.elements.billTotal, "Bill amount"),
           items: readBillItems(form), note: text(form, "note")
         }] },
         knownItems: old.items,
         message: "Bill saved"
       })
     });
+  }
+
+  // A bill for chalans that were already taken from the open advance.
+  function openBill({ clientId, id }) {
+    const owner = Store.client(clientId);
+    const account = owner.accounts.find((a) => !a.bill);
+    const old = id ? account.bills.find((b) => b.id === id) : null;
+    const recordId = id || Store.newId();
+    const choices = account.chalans.filter((c) => account.unbilled.includes(c) || (old && c.billId === id));
+    const ticked = (form) => choices.filter((c) => $(`[data-chalan="${c.id}"]`, form).checked);
+
+    open({
+      title: old ? `Edit bill ${old.billNo}` : `Write bill for ${owner.name}`,
+      submit: "Save bill",
+      body: `${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}
+        ${field("date", "Bill date", old ? old.date : today(), { type: "date", required: true })}
+        <fieldset class="picks wide"><legend>Chalans on this bill</legend>
+          ${choices.map((c) => {
+            const unrated = Store.unratedOf(c) > 0;
+            const on = old && c.billId === id;
+            return `<label class="check ${unrated && !on ? "off" : ""}">
+              <input type="checkbox" data-chalan="${esc(c.id)}" ${on || (!old && !unrated) ? "checked" : ""} ${unrated && !on ? "disabled" : ""}>
+              <span>Chalan ${esc(c.chalanNo)}<small>${date(c.date)}</small></span>
+              <b>${unrated ? '<span class="wait">Set the rate first</span>' : money(Store.amountOf(c))}</b></label>`;
+          }).join("")}
+        </fieldset>
+        ${field("note", "Note", old ? old.note : "", { wide: true })}`,
+      onRemove: old && { type: "bills", id },
+      removeText: old && `Delete bill ${old.billNo}? Its chalans stay, without a bill.`,
+      live(form) {
+        const total = Store.sum(ticked(form), Store.amountOf);
+        const others = account.bills.filter((b) => b.id !== id);
+        const mine = { id: recordId, billNo: form.elements.billNo.value, date: form.elements.date.value, total };
+        const { paid, toPay } = Store.payBills([...others, mine], account.paid).find((b) => b.id === recordId);
+        return `<dl>
+          <div><dt>Bill amount</dt><dd>${money(total)}</dd></div>
+          <div><dt>Paid from advance</dt><dd>${money(paid)}</dd></div>
+          <div><dt>Still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
+        </dl>${billTwin(form, recordId)}`;
+      },
+      save(form) {
+        const chosen = ticked(form);
+        const record = {
+          id: recordId, clientId, billNo: text(form, "billNo", "Bill no"), date: text(form, "date", "Bill date"),
+          kind: Store.OPEN_BILL, total: 0, items: [], note: text(form, "note")
+        };
+        if (!chosen.length) throw new Problem("Choose at least one chalan.");
+        const moved = choices.filter((c) => chosen.includes(c) !== (c.billId === recordId));
+        return {
+          settled: true,
+          records: { bills: [record], chalans: moved.map((c) => ({ ...c, billId: chosen.includes(c) ? recordId : "" })) },
+          message: "Bill saved"
+        };
+      }
+    });
+  }
+
+  /* ---------- Completing a deal ---------- */
+
+  // Settles what is left on an open advance or a bill, then closes it with all its entries.
+  function settle({ clientId, billId = "" }) {
+    const owner = Store.client(clientId);
+    const account = owner.accounts.find((a) => a.id === billId);
+    const { bill: onBill, balance } = account;
+    const recordId = Store.newId();
+    // A bill is counted in pieces, so only its bill amount can suggest what is left in money.
+    const left = onBill ? Math.max(0, onBill.total ? Store.round(account.paid - onBill.total) : 0) : balance;
+    const way = (form) => (form.elements.way ? form.elements.way.value : "None");
+    const option = (value, title, line, on) => `<label><input type="radio" name="way" value="${value}" ${on ? "checked" : ""}>
+      <span><b>${title}</b>${line}</span></label>`;
+    const choose = onBill || balance > 0;
+    const nothing = onBill && !left && !account.piecesLeft;
+
+    open({
+      title: onBill ? `Complete bill ${onBill.billNo}` : `Complete the deal with ${owner.name}`,
+      submit: "Complete deal",
+      body: `${choose ? `<fieldset class="choice wide"><legend>How is the leftover settled?</legend>
+          ${option("Cashback", "Cashback", "Give the money back to the client", !nothing)}
+          ${option(Store.NEW_ADVANCE, "Move to new advance", "Give products for it later")}
+          ${onBill ? option("None", "Nothing to settle", "Only complete the deal", nothing) : ""}
+        </fieldset>` : ""}
+        ${field("date", "Date", today(), { type: "date", required: true, wide: true })}
+        ${choose ? `<div class="pair wide" data-cashback>${paidBy(left ? { cash: left, bank: 0 } : undefined)}</div>` : ""}
+        ${onBill ? `<div class="wide" data-move>${field("moved", "Amount to move", left || "", { number: true, required: true })}</div>` : ""}
+        ${field("note", "Note", "", { wide: true })}`,
+      live(form) {
+        const chosen = way(form);
+        const back = choose ? livePaid(form) : 0;
+        if (choose) $("[data-cashback]", form).hidden = chosen !== "Cashback";
+        if (onBill) $("[data-move]", form).hidden = chosen !== Store.NEW_ADVANCE;
+        const warnings = [];
+        if (account.piecesLeft) warnings.push(`${plural(account.piecesLeft, "piece")} left on this bill will not be delivered.`);
+        if (account.unbilled.length) warnings.push(`Not on a bill yet: chalan ${account.unbilled.map((c) => c.chalanNo).join(", ")}. If you need a bill, write it first.`);
+        return `<dl>
+          ${onBill ? "" : `<div><dt>Left to settle</dt><dd>${money(left)}</dd></div>`}
+          ${chosen === "Cashback" ? `<div><dt>Cashback</dt><dd>${money(back)}</dd></div>` : ""}
+        </dl>${chosen === Store.NEW_ADVANCE ? `<p class="hint">The amount is added to the client's ${onBill ? "" : "next "}open advance.</p>` : ""}
+        ${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+      },
+      save(form) {
+        const chosen = way(form);
+        const paid = chosen === "Cashback" ? readPayment(form) : { cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "" };
+        let settledAmount = 0;
+        if (chosen === "Cashback") settledAmount = Store.paidOf(paid);
+        if (chosen === Store.NEW_ADVANCE) settledAmount = onBill ? amount(form.elements.moved, "Amount to move") : left;
+        if (chosen === Store.NEW_ADVANCE && settledAmount <= 0) throw new Problem("Enter the amount to move.", form.elements.moved);
+        if (!onBill && settledAmount !== left) {
+          throw new Problem(`The cashback must be ${money(left)}, the amount left.`, form.elements.byCash.checked ? form.elements.cash : form.elements.bank);
+        }
+        return {
+          settled: true,
+          records: { settlements: [{
+            id: recordId, clientId, billId, date: text(form, "date", "Date"), way: chosen, amount: settledAmount,
+            ...paid, note: text(form, "note"), entries: account.entries.join(" ")
+          }] },
+          message: "Deal completed"
+        };
+      }
+    });
+  }
+
+  async function undoSettle({ clientId, id }) {
+    const { settled } = Store.client(clientId).closed.find((a) => a.settled.id === id);
+    const back = settled.billId ? "The bill opens again" : "Its entries go back to the open advance, together with any newer ones";
+    if (!(await ask(`Undo this completed deal? ${back}.`, "Undo"))) return;
+    try {
+      await Store.remove("settlements", id);
+      toast("Deal opened again");
+    } catch (err) {
+      toast(err.message);
+    }
+    window.App.render();
   }
 
   // Without a clientId this adds a new client.
@@ -614,5 +762,5 @@
     });
   }
 
-  window.Forms = { advance, payment, chalan, bill, client, product };
+  window.Forms = { advance, payment, chalan, bill, openBill, settle, undoSettle, client, product };
 })();
