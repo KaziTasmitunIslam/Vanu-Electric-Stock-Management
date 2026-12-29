@@ -540,7 +540,9 @@
     // The browser suggests this as the file name when an invoice is saved as PDF.
     document.title = `${invoice ? `Bill ${invoice.billNo} ${invoice.client.name}` : signedIn && client ? client.name : TITLES[section()]} · Vanu Electric`;
     const options = (clients) => clients.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join("");
-    $("#client-list").innerHTML = options(Store.clients.filter((c) => c.listed === "Yes"));
+    // The browser shows the label under the name.
+    $("#client-list").innerHTML = Store.clients.filter((c) => c.listed === "Yes")
+      .map((c) => `<option value="${esc(c.name)}" ${c.address ? `label="${esc(c.address)}"` : ""}></option>`).join("");
     $("#account-list").innerHTML = options(Store.clients);
   }
 

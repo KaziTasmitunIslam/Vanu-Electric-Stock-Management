@@ -231,9 +231,9 @@
 
   /* ---------- The dialog ---------- */
 
-  function open({ title, body, submit = "Save", onRemove, removeText, setup, live, save }) {
+  function open({ title, subtitle = "", body, submit = "Save", onRemove, removeText, setup, live, save }) {
     dialog.innerHTML = `<form novalidate>
-      <header><h2 id="form-title">${esc(title)}</h2>
+      <header><div><h2 id="form-title">${esc(title)}</h2>${subtitle ? `<small>${esc(subtitle)}</small>` : ""}</div>
         <button type="button" class="icon-btn" data-close aria-label="Close">×</button></header>
       <div class="form-body">${body}</div>
       <div class="live" aria-live="polite"></div>
@@ -354,14 +354,16 @@
     const known = clientId ? Store.client(clientId) : null;
     const ids = { client: Store.newId(), bill: Store.newId(), payment: Store.newId() };
     const type = (form) => form.elements.kind.value;
+    const HINT = "Choose a saved client or type a new one";
 
     open({
       title: known ? `New advance from ${known.name}` : "New advance",
+      subtitle: known ? known.address : "",
       submit: "Save advance",
       body: `
         ${known ? `<input type="hidden" name="client" value="${esc(known.name)}">` : `
           ${field("client", "Company name", "", { list: "client-list", required: true, wide: true,
-            hint: "Choose a saved client or type a new one" })}
+            hint: HINT })}
           <div class="pair wide" data-new-client>
             ${field("person", "Contact name")}${field("phone", "Number")}
             ${field("address", "Address", "", { wide: true })}
@@ -390,7 +392,11 @@
         $("[data-money]", form).hidden = bill;
         const match = known || Store.clientByName(form.elements.client.value);
         const extra = $("[data-new-client]", form);
-        if (extra) extra.hidden = Boolean(match);
+        if (extra) {
+          extra.hidden = Boolean(match);
+          // Under the company name: the address of the chosen client.
+          $("small", form.elements.client.parentElement).textContent = match ? match.address || "No address saved" : HINT;
+        }
         const received = livePaid(form);
         const total = bill && readNumber(form.elements.billTotal.value) || 0;
         return `<dl>
