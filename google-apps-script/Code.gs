@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 8; // the website checks this to know what the script can store
+var VERSION = 9; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -57,7 +57,7 @@ var TABLES = {
       pieces: 'Pieces', unit: 'Unit', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
     },
     nums: ['pieces', 'rate', 'amount'],
-    // The "Pieces" column holds the number. "Unit" says whether it counts pieces or cartons. Empty means pieces.
+    // The "Pieces" column holds the number. "Unit" says whether it counts pieces, cartons or sets. Empty means pieces.
     added: { unit: '' }
   },
   // Extra costs written on a bill only, such as a delivery charge. They never touch the advance.
@@ -563,7 +563,7 @@ function items_(items) {
     if (pieces <= 0) throw fail_('Quantity must be more than zero.');
     return {
       product: text_(item.product, 'Product', true), pieces: pieces,
-      unit: item.unit === 'Cartons' ? 'Cartons' : 'Pieces', rate: number_(item.rate, 'Rate')
+      unit: ['Cartons', 'Sets'].indexOf(item.unit) >= 0 ? item.unit : 'Pieces', rate: number_(item.rate, 'Rate')
     };
   });
 }

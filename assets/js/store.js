@@ -72,15 +72,14 @@
 
   const amountOf = (record) => sum(record.items, (i) => round(i.pieces * i.rate));
   const piecesOf = (record) => sum(record.items, (i) => i.pieces);
-  // A quantity counts pieces or cartons. The two are never added together or converted.
-  const CARTONS = "Cartons";
-  const unitOf = (item) => (item.unit === CARTONS ? CARTONS : "Pieces");
+  // What a quantity can count, with the word for one. Units are never added together or converted.
+  // Code.gs keeps the same list in items_().
+  const UNITS = { Pieces: "piece", Cartons: "carton", Sets: "set" };
+  const perUnit = (count) => Object.fromEntries(Object.keys(UNITS).map((unit) => [unit, count(unit)]));
+  const unitOf = (item) => (UNITS[item.unit] ? item.unit : "Pieces");
   // Cartons of a product are a different line from pieces of it.
   const itemKey = (item) => `${key(item.product)}|${unitOf(item)}`;
-  const tally = (items) => {
-    const count = (unit) => sum(items.filter((i) => unitOf(i) === unit), (i) => i.pieces);
-    return { pieces: count("Pieces"), cartons: count(CARTONS) };
-  };
+  const tally = (items) => perUnit((unit) => sum(items.filter((i) => unitOf(i) === unit), (i) => i.pieces));
   // A rate of zero means "not set yet".
   const unratedOf = (record) => record.items.filter((i) => !i.rate).length;
   // How a catalog product is written on bills and chalans.
@@ -128,7 +127,7 @@
   }
 
   // One account is either a client's open advance (bill = null) or one bill.
-  // An open advance is counted in money. A bill has no rates, so it is counted in pieces and cartons.
+  // An open advance is counted in money. A bill has no rates, so it is counted in pieces, cartons and sets.
   function buildAccount(bill, payments, chalans, openBills = []) {
     payments = [...payments].sort(byDate);
     chalans = [...chalans].sort((a, b) => byDate(a, b) || byNumber(a, b));
@@ -158,13 +157,13 @@
     // Pieces beyond the bill, including products that are not on it.
     const piecesOver = bill ? round(piecesDone - (pieces - piecesLeft)) : 0;
 
-    // The same counts with pieces and cartons kept apart, for showing.
+    // The same counts with the units kept apart, for showing.
     const ordered = tally(items);
     const doneCount = tally(bill ? chalans.flatMap((c) => c.items) : []);
     const leftCount = tally(items.map((i) => ({ ...i, pieces: i.left })));
-    const beyond = (u) => round(doneCount[u] - (ordered[u] - leftCount[u]));
+
     const count = {
-      ordered, done: doneCount, left: leftCount, over: { pieces: beyond("pieces"), cartons: beyond("cartons") }
+      ordered, done: doneCount, left: leftCount, over: perUnit((u) => round(doneCount[u] - (ordered[u] - leftCount[u])))
     };
 
     const bills = payBills(openBills.map((b) => {
@@ -188,9 +187,8 @@
     };
   }
 
-  const addCounts = (counts) => Object.fromEntries(["ordered", "done", "left", "over"].map((part) => [part, {
-    pieces: sum(counts, (c) => c[part].pieces), cartons: sum(counts, (c) => c[part].cartons)
-  }]));
+  const addCounts = (counts) => Object.fromEntries(["ordered", "done", "left", "over"].map((part) =>
+    [part, perUnit((unit) => sum(counts, (c) => c[part][unit]))]));
 
   // A leftover moved to a new advance counts as money received there. It keeps the settlement's ID.
   const carriedPayment = (s) => ({ id: s.id, date: s.date, cash: 0, bank: 0, carried: s.amount, note: "" });
@@ -258,7 +256,7 @@
     demo: !API_URL,
     data: EMPTY,
     clients: [],
-    label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, CARTONS, unitOf, itemKey, tally, addCounts, unratedOf, paidOf,
+    label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, UNITS, unitOf, itemKey, tally, addCounts, unratedOf, paidOf,
 
     signedIn: () => !API_URL || Boolean(localStorage.getItem(TOKEN_KEY)),
     async login(password) {
@@ -274,7 +272,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 8);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 9);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -290,8 +288,8 @@
     async save(records) {
       const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [] } = records;
       // Which version of Code.gs can store these details.
-      const cartons = [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === CARTONS));
-      const needs = cartons ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
+      const needs = uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

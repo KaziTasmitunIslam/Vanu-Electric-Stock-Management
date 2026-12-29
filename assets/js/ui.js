@@ -38,14 +38,14 @@
   // "12 pieces + 4 cartons" from Store.tally(). When the count is zero, the units come from
   // "like", for example what was ordered, so a bill in cartons says "0 cartons".
   const quantity = (count, like = count) => {
-    const units = count.pieces || count.cartons ? count : like;
-    return [
-      units.pieces || !units.cartons ? plural(count.pieces, "piece") : "", units.cartons ? plural(count.cartons, "carton") : ""
-    ].filter(Boolean).map((part) => part.replace(" ", "\u00a0")).join("\u00a0+ "); // breaks only after the plus
+    const { UNITS } = window.Store;
+    const used = (counts) => Object.keys(UNITS).filter((unit) => counts[unit]);
+    const units = [used(count), used(like), ["Pieces"]].find((list) => list.length);
+    return units.map((unit) => plural(count[unit], UNITS[unit]).replace(" ", "\u00a0")).join("\u00a0+ "); // breaks only after the plus
   };
 
   // One product line: "0 cartons" keeps its own unit even when nothing is left.
-  const itemQuantity = (item, n = item.pieces) => plural(n, item.unit === "Cartons" ? "carton" : "piece");
+  const itemQuantity = (item, n = item.pieces) => plural(n, window.Store.UNITS[window.Store.unitOf(item)]);
 
   let toastTimer;
   function toast(message) {

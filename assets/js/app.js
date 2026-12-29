@@ -519,7 +519,7 @@
     const invoice = Store.bill(billRoute());
     const notice = Store.demo
       ? "Demo mode with sample data. Nothing you enter is saved until you connect your Google Sheet (see README)."
-      : Store.outdated ? "Some new details, such as cartons, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
+      : Store.outdated ? "Some new details, such as sets, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
     $("#notice").textContent = notice;
     $("#notice").hidden = !notice;
     $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +

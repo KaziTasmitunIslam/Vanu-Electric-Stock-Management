@@ -59,8 +59,8 @@ password and no client data in it. Never write the password in any of these file
 | A client needs an invoice | **Bills**, open the bill, then **Print invoice**. Choose "Save as PDF" to send it |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
-An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces and cartons.
-Every product line counts pieces or cartons. The website never converts one to the other, so the rate is per carton when you choose cartons.
+An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
+Every product line counts pieces, cartons or sets. The website never converts one to another, so the rate is per carton or per set when you choose those.
 A chalan without a rate is not taken from the advance until you set it. In the Google Sheet it shows as rate 0.
 
 A chalan can go over the advance or the bill. The website warns you but still lets you save it.

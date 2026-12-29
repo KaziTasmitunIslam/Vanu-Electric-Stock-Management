@@ -75,8 +75,8 @@
   const line = (item = {}) => `<div class="line" role="group" aria-label="Product line">
       <input class="l-product" aria-label="Product" list="product-list" autocomplete="off" placeholder="Product" value="${esc(item.product || "")}">
       <input class="l-pieces" aria-label="Quantity" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(item.pieces ?? "")}">
-      <select class="l-unit" aria-label="Pieces or cartons">
-        <option>Pieces</option><option ${Store.unitOf(item) === Store.CARTONS ? "selected" : ""}>${Store.CARTONS}</option></select>
+      <select class="l-unit" aria-label="Unit">${Object.keys(Store.UNITS).map((unit) =>
+        `<option ${Store.unitOf(item) === unit ? "selected" : ""}>${unit}</option>`).join("")}</select>
       <input class="l-rate" aria-label="Rate" inputmode="decimal" autocomplete="off" placeholder="Later" value="${esc(item.rate || "")}">
       <output class="l-amount">–</output>
       <button type="button" class="icon-btn" data-line="remove" aria-label="Remove this product">×</button>
