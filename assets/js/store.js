@@ -170,7 +170,8 @@
 
   const amountOf = (record) => sum(record.items, (i) => round(i.pieces * i.rate));
   const piecesOf = (record) => sum(record.items, (i) => i.pieces);
-  // What a quantity can count, with the word for one. Units are never added together or converted.
+  // What a quantity can count, with the word for one. In an account the units are never added together
+  // or converted. Only Home counts cartons as pieces, with asPieces().
   // Code.gs keeps the same list in items_().
   const UNITS = { Pieces: "piece", Cartons: "carton", Sets: "set" };
   const perUnit = (count) => Object.fromEntries(Object.keys(UNITS).map((unit) => [unit, count(unit)]));
@@ -178,6 +179,14 @@
   // Cartons of a product are a different line from pieces of it.
   const itemKey = (item) => `${key(item.product)}|${unitOf(item)}`;
   const tally = (items) => perUnit((unit) => sum(items.filter((i) => unitOf(i) === unit), (i) => i.pieces));
+  // How many pieces are in one carton of this line. Older lines have no number of their own and use the
+  // catalog's. Zero means it is not known.
+  const perCarton = (item) => (unitOf(item) !== "Cartons" ? 0 : item.perCarton || (Store.productByLabel(item.product) || {}).perCarton || 0);
+  // The same lines with cartons turned into pieces. A carton of unknown size stays a carton. A set has no piece count.
+  const asPieces = (items) => items.map((item) => {
+    const size = perCarton(item);
+    return size ? { ...item, unit: "Pieces", pieces: round(item.pieces * size) } : item;
+  });
   // A rate of zero means "not set yet".
   const unratedOf = (record) => record.items.filter((i) => !i.rate).length;
   // How a catalog product is written on bills and chalans.
@@ -354,7 +363,7 @@
     demo: !API_URL,
     data: EMPTY,
     clients: [],
-    label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, UNITS, unitOf, itemKey, tally, addCounts, unratedOf, paidOf,
+    label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, UNITS, unitOf, itemKey, tally, perCarton, asPieces, addCounts, unratedOf, paidOf,
 
     signedIn: () => !API_URL || Boolean(localStorage.getItem(TOKEN_KEY)),
     async login(password) {
@@ -371,7 +380,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 13);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 14);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -410,7 +419,8 @@
       const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], companies = [], investments = [] } = records;
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
-      const needs = companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
+      const needs = sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

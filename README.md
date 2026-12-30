@@ -61,7 +61,10 @@ password and no client data in it. Never write the password in any of these file
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
-Every product line counts pieces, cartons or sets. The website never converts one to another, so the rate is per carton or per set when you choose those.
+Every product line counts pieces, cartons or sets. The rate is per carton or per set when you choose those. For cartons, the
+form asks how many pieces are in one. The number comes from **Catalog** and can be changed on a line. Changing it in Catalog
+later does not change saved bills and chalans. A bill still counts cartons and pieces apart, so deliver what is on the bill.
+**Home** counts every carton as its pieces. Sets are shown as sets.
 A chalan without a rate is not taken from the advance until you set it. In the Google Sheet it shows as rate 0.
 
 A chalan can go over the advance or the bill. The website warns you but still lets you save it.

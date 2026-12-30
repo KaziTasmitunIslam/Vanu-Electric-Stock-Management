@@ -74,6 +74,12 @@
   // One product line: "0 cartons" keeps its own unit even when nothing is left.
   const itemQuantity = (item, n = item.pieces) => plural(n, window.Store.UNITS[window.Store.unitOf(item)]);
 
+  // The same for a table cell: "4 cartons" with "120 pieces" under it.
+  const quantityCell = (item, n = item.pieces) => {
+    const size = window.Store.perCarton(item);
+    return itemQuantity(item, n) + (size ? `<small>${plural(window.Store.round(n * size), "piece")}</small>` : "");
+  };
+
   let toastTimer;
   function toast(message) {
     const box = $("#toast");
@@ -148,5 +154,5 @@
     });
   }
 
-  window.UI = { inWords, paidWith, askNew, $, $$, esc, num, money, date, today, readNumber, plural, quantity, itemQuantity, toast, ask };
+  window.UI = { inWords, paidWith, askNew, $, $$, esc, num, money, date, today, readNumber, plural, quantity, itemQuantity, quantityCell, toast, ask };
 })();

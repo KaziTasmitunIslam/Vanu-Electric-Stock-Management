@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { $, esc, num, money, date, today, plural, quantity, itemQuantity, paidWith, toast } = window.UI;
+  const { $, esc, num, money, date, today, plural, quantity, itemQuantity, quantityCell, paidWith, toast } = window.UI;
   const Store = window.Store;
   const view = $("#view");
 
@@ -181,9 +181,10 @@
     const found = all.filter((p) => matches("catalog", [Store.label(p)]));
     if (!found.length) return `<p class="empty">${all.length ? "No product matches your search." : "No products saved yet. Add one with New product."}</p>`;
     return `<table class="directory">
-      <thead><tr><th>Product name</th><th>Size</th><th><span class="sr">Action</span></th></tr></thead>
+      <thead><tr><th>Product name</th><th>Size</th><th>Pieces in one carton</th><th><span class="sr">Action</span></th></tr></thead>
       <tbody>${found.map((p) => `<tr><td class="who"><b>${esc(p.name)}</b></td>
         <td data-label="Size">${esc(p.size) || "–"}</td>
+        <td data-label="Pieces in one carton">${p.perCarton ? num(p.perCarton) : "–"}</td>
         <td class="act">${button("Edit", "product", { id: p.id }, "small")}</td></tr>`).join("")}</tbody></table>`;
   }
 
@@ -240,10 +241,10 @@
       ? `<table class="invoice-lines"><thead><tr><th>Chalan no</th><th>Product</th><th class="n">Quantity</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead>
         <tbody>${b.chalans.flatMap((c) => c.items.map((item, i) => `<tr>
           <td>${i ? "" : `${esc(c.chalanNo)}<small>${date(c.date)}</small>`}</td><td>${esc(item.product)}</td>
-          <td class="n">${itemQuantity(item)}</td><td class="n">${item.rate ? money(item.rate) : '<span class="wait">Not set</span>'}</td>
+          <td class="n">${quantityCell(item)}</td><td class="n">${item.rate ? money(item.rate) : '<span class="wait">Not set</span>'}</td>
           <td class="n">${item.rate ? money(Store.round(item.pieces * item.rate)) : "–"}</td></tr>`)).join("")}</tbody></table>`
       : `<table class="invoice-lines"><thead><tr><th>Product</th><th class="n">Quantity</th></tr></thead>
-        <tbody>${b.items.map((i) => `<tr><td>${esc(i.product)}</td><td class="n">${itemQuantity(i)}</td></tr>`).join("")}</tbody></table>`;
+        <tbody>${b.items.map((i) => `<tr><td>${esc(i.product)}</td><td class="n">${quantityCell(i)}</td></tr>`).join("")}</tbody></table>`;
     // Charges can also be covered by a leftover that was settled in this bill.
     const unpaidCharges = Store.sum(b.charges.filter((c) => c.paid !== "Yes"), (c) => c.amount);
     const chargeState = (c) => (c.paid === "Yes" || b.adjusted >= unpaidCharges ? "paid" : b.adjusted ? "part" : "unpaid");
@@ -385,7 +386,7 @@
           <td>${i ? "" : esc(chalan.chalanNo)}</td>
           ${bill ? "" : `<td>${i ? "" : esc(billNo(chalan)) || "–"}</td>`}
           <td>${esc(item.product)}${last ? note(chalan.note) : ""}</td>
-          <td class="n">${itemQuantity(item)}</td>${prices}
+          <td class="n">${quantityCell(item)}</td>${prices}
           <td class="act">${i ? "" : button(edit, "chalan", { id: chalan.id }, "link")}</td></tr>`;
       }).join("")}</tbody>`;
     }).join("");
@@ -399,7 +400,7 @@
     <div class="scroll" tabindex="0" role="region" aria-label="Products on this bill"><table class="bill-items">
     <thead><tr><th>Product</th><th class="n">Ordered</th><th class="n">Delivered</th><th class="n">Left</th></tr></thead>
     <tbody>${account.items.map((i) => `<tr><td>${esc(i.product)}</td>
-      <td class="n">${itemQuantity(i)}</td><td class="n">${itemQuantity(i, i.done)}</td><td class="n key">${itemQuantity(i, i.left)}</td></tr>`).join("")}</tbody>
+      <td class="n">${quantityCell(i)}</td><td class="n">${quantityCell(i, i.done)}</td><td class="n key">${quantityCell(i, i.left)}</td></tr>`).join("")}</tbody>
     </table></div>`;
 
   // Settling needs every rate set and nothing left for the client to pay.

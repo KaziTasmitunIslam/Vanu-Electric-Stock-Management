@@ -78,7 +78,23 @@
       <input class="l-rate" aria-label="Rate" inputmode="decimal" autocomplete="off" placeholder="Later" value="${esc(item.rate || "")}">
       <output class="l-amount">–</output>
       <button type="button" class="icon-btn" data-line="remove" aria-label="Remove this product">×</button>
+      <label class="l-carton" hidden><span>Pieces in one carton</span>
+        <input class="l-per" inputmode="decimal" autocomplete="off" value="${esc(item.perCarton || "")}" ${item.perCarton ? "data-typed" : ""}>
+        <output class="l-pieces-total"></output></label>
     </div>`;
+
+  // For cartons, asks how many pieces are in one. The catalog's number is filled in until another is typed.
+  function showCarton(row, item) {
+    const input = $(".l-per", row);
+    const saved = (Store.productByLabel(item.product) || {}).perCarton || "";
+    const product = Store.key(item.product);
+    if (row.dataset.product !== undefined && row.dataset.product !== product && saved) delete input.dataset.typed;
+    row.dataset.product = product;
+    $(".l-carton", row).hidden = item.unit !== "Cartons";
+    if (input.dataset.typed === undefined && input.value !== String(saved)) input.value = saved;
+    const total = Store.round(item.pieces * (readNumber(input.value) || 0));
+    $(".l-pieces-total", row).textContent = total ? `= ${num(total)} pieces` : "";
+  }
 
   // Bills have no rates or amounts, only products and quantities.
   const lines = (items, priced) => `<fieldset class="lines wide ${priced ? "" : "unpriced"}">
@@ -144,12 +160,15 @@
     const priced = !$(".lines", form).classList.contains("unpriced");
     const items = [];
     for (const row of $$(".line-rows .line", form)) {
-      const [product, pieces, rate] = $$("input", row);
+      const [product, pieces, rate, per] = $$("input", row);
       if (![product, pieces, rate].some((i) => i.value.trim())) continue;
       if (!product.value.trim()) throw new Problem("Enter the product name.", product);
       const count = amount(pieces, "Quantity");
       if (count <= 0) throw new Problem(`Enter the quantity for ${product.value.trim()}.`, pieces);
-      items.push({ product: product.value.trim(), pieces: count, unit: $(".l-unit", row).value, rate: priced ? amount(rate, "Rate") : 0 });
+      const unit = $(".l-unit", row).value;
+      const perCarton = unit === "Cartons" ? amount(per, "Pieces in one carton") : 0;
+      if (unit === "Cartons" && perCarton <= 0) throw new Problem(`Enter how many pieces are in one carton of ${product.value.trim()}.`, per);
+      items.push({ product: product.value.trim(), pieces: count, unit, perCarton, rate: priced ? amount(rate, "Rate") : 0 });
     }
     if (!items.length) throw new Problem("Add at least one product.", $(".l-product", form));
     return items;
@@ -205,13 +224,20 @@
       const k = Store.key(product);
       if (!known.has(k) && !Store.productByLabel(product) && !fresh.has(k)) fresh.set(k, product);
     });
+    // A carton size typed for a catalog product that has none yet is kept in the catalog too.
+    records.catalog = [];
+    const sizeOf = (k) => (lists.flat().find((i) => Store.key(i.product) === k && i.perCarton) || {}).perCarton || 0;
+    lists.flat().forEach((item) => {
+      const saved = Store.productByLabel(item.product);
+      if (!item.perCarton || !saved || saved.perCarton || records.catalog.some((c) => c.id === saved.id)) return;
+      records.catalog.push({ ...saved, perCarton: item.perCarton });
+    });
     const client = (records.clients || [])[0];
     if (!client && !fresh.size) return true;
 
     const answer = await askNew(client && client.name, [...fresh.values()]);
     if (!answer) return false;
     if (client) client.listed = answer.saveClient ? "Yes" : "No";
-    records.catalog = [];
     answer.products.filter((p) => p.save).forEach((p) => {
       const written = Store.label(p);
       const added = records.catalog.some((c) => Store.key(Store.label(c)) === Store.key(written));
@@ -219,7 +245,7 @@
         // The same ID is used again on a retry, so a lost connection cannot add it twice.
         const k = Store.key(p.typed);
         ids[k] = ids[k] || Store.newId();
-        records.catalog.push({ id: ids[k], name: p.name, size: p.size });
+        records.catalog.push({ id: ids[k], name: p.name, size: p.size, perCarton: sizeOf(k) });
       }
       lists.flat().forEach((item) => { if (Store.key(item.product) === Store.key(p.typed)) item.product = written; });
     });
@@ -251,6 +277,7 @@
     const refresh = () => {
       $$(".line-rows .line", form).forEach((row, i) => {
         const item = draftItems(form)[i];
+        showCarton(row, item);
         $(".l-amount", row).textContent = item.pieces && item.rate ? money(Store.round(item.pieces * item.rate)) : "–";
       });
       $(".live", form).innerHTML = live ? live(form) : "";
@@ -270,7 +297,12 @@
       window.App.render(go);
     }
 
-    form.addEventListener("input", () => { dirty = true; error.hidden = true; refresh(); });
+    form.addEventListener("input", (event) => {
+      if (event.target.matches(".l-per")) event.target.dataset.typed = "";
+      dirty = true;
+      error.hidden = true;
+      refresh();
+    });
     form.addEventListener("change", refresh);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -467,14 +499,14 @@
       const editing = sameAsOld(chosen);
       const rows = chosen.items.map((i) => {
         const now = editing ? onOld(i) : 0;
-        return { product: i.product, unit: Store.unitOf(i), ordered: i.pieces, now, left: Math.max(0, Store.round(i.pieces - i.done + now)) };
+        return { product: i.product, unit: Store.unitOf(i), perCarton: Store.perCarton(i), ordered: i.pieces, now, left: Math.max(0, Store.round(i.pieces - i.done + now)) };
       });
       // Older chalans may hold a product that is not on the bill.
       const names = new Set(rows.map(Store.itemKey));
       if (editing) old.items.forEach((i) => {
         if (names.has(Store.itemKey(i))) return;
         names.add(Store.itemKey(i));
-        rows.push({ product: i.product, unit: Store.unitOf(i), ordered: 0, now: onOld(i), left: 0 });
+        rows.push({ product: i.product, unit: Store.unitOf(i), perCarton: Store.perCarton(i), ordered: 0, now: onOld(i), left: 0 });
       });
       return rows.filter((r) => r.left > 0 || r.now > 0);
     };
@@ -483,8 +515,8 @@
       if (!rows.length) return `<p class="hint">Everything on this bill is already delivered.</p>`;
       return `<fieldset class="wanted"><legend>Products on this bill</legend>
         ${rows.map((r) => `<label><span>${esc(r.product)}<small>${r.ordered
-          ? `${num(r.left)} left of ${itemQuantity(r, r.ordered)}` : "Not on this bill"}</small></span>
-          <input class="b-pieces" data-product="${esc(r.product)}" data-unit="${r.unit}" data-left="${r.left}" inputmode="decimal" autocomplete="off"
+          ? `${num(r.left)} left of ${itemQuantity(r, r.ordered)}` : "Not on this bill"}${r.perCarton ? `, ${num(r.perCarton)} pieces in one` : ""}</small></span>
+          <input class="b-pieces" data-product="${esc(r.product)}" data-unit="${r.unit}" data-per="${r.perCarton}" data-left="${r.left}" inputmode="decimal" autocomplete="off"
             placeholder="${r.unit}" aria-label="${r.unit} of ${esc(r.product)}" value="${r.now || ""}"></label>`).join("")}
         </fieldset>
         <button type="button" class="btn small" data-fill>Deliver all that is left</button>`;
@@ -494,7 +526,7 @@
       : draftItems(form);
     const readWanted = (form) => {
       const inputs = $$(".b-pieces", form);
-      const items = inputs.map((i) => ({ product: i.dataset.product, unit: i.dataset.unit, pieces: amount(i, i.dataset.unit), rate: 0 })).filter((i) => i.pieces > 0);
+      const items = inputs.map((i) => ({ product: i.dataset.product, unit: i.dataset.unit, perCarton: Number(i.dataset.per), pieces: amount(i, i.dataset.unit), rate: 0 })).filter((i) => i.pieces > 0);
       if (!items.length) throw new Problem(inputs.length ? "Enter the quantity for at least one product." : "Everything on this bill is already delivered.", inputs[0]);
       return items;
     };
@@ -857,11 +889,12 @@
       submit: "Save product",
       body: `${field("name", "Product name", old ? old.name : "", { required: true })}
         ${field("size", "Size", old ? old.size : "")}
-        ${old ? `<p class="hint wide">Bills and chalans you already saved keep the old name.</p>` : ""}`,
+        ${field("perCarton", "Pieces in one carton", old && old.perCarton || "", { number: true, wide: true, hint: "Fill this in if the product is also sold by the carton" })}
+        ${old ? `<p class="hint wide">Bills and chalans you already saved keep the old name and carton size.</p>` : ""}`,
       onRemove: old && { type: "catalog", id },
       removeText: old && `Delete ${Store.label(old)} from the catalog? Saved bills and chalans are not changed.`,
       save(form) {
-        const record = { id: recordId, name: text(form, "name", "Product name"), size: text(form, "size") };
+        const record = { id: recordId, name: text(form, "name", "Product name"), size: text(form, "size"), perCarton: amount(form.elements.perCarton, "Pieces in one carton") };
         const twin = Store.productByLabel(Store.label(record));
         if (twin && twin.id !== recordId) throw new Problem("This product and size is already in the catalog.", form.elements.name);
         return { settled: true, records: { catalog: [record] } };

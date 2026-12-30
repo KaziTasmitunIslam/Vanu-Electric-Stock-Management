@@ -33,11 +33,11 @@ window.VANU_DEMO = function () {
         bankName: "", accountNo: "", chequeNo: "", note: "", entries: "demo-b4 demo-p6 demo-d9" }
     ],
     catalog: [
-      { id: "demo-i1", name: "Ceiling fan", size: "56 inch" },
+      { id: "demo-i1", name: "Ceiling fan", size: "56 inch", perCarton: 30 },
       { id: "demo-i2", name: "Exhaust fan", size: "10 inch" },
       { id: "demo-i3", name: "Table fan", size: "16 inch" },
       { id: "demo-i4", name: "Water pump motor", size: "1 HP" },
-      { id: "demo-i5", name: "Wire", size: "1.5 rm coil" }
+      { id: "demo-i5", name: "Wire", size: "1.5 rm coil", perCarton: 24 }
     ],
     clients: [
       { id: "demo-c1", name: "Rahman Traders", person: "Sample contact", phone: "01700-000001", address: "Sample address 1", note: "" },

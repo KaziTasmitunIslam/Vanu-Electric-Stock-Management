@@ -19,11 +19,12 @@
 
   // A bill with fixed products is one sale, on its bill date. From an open advance, every chalan is a sale.
   // "missing" marks a sale whose amount is not known, or only partly known.
+  // Cartons are counted as pieces here. Only a carton of unknown size stays a carton.
   function sales() {
     return Store.clients.flatMap((client) => [...client.accounts, ...client.closed].flatMap((a) => {
       if (!a.bill) {
         return a.chalans.map((c) => ({
-          client, date: c.date, items: c.items, amount: Store.amountOf(c), missing: Store.unratedOf(c) > 0
+          client, date: c.date, items: Store.asPieces(c.items), amount: Store.amountOf(c), missing: Store.unratedOf(c) > 0
         }));
       }
       const lines = new Map();
@@ -33,8 +34,12 @@
         line[part] += item.pieces;
         lines.set(k, line);
       };
-      a.bill.items.forEach(add("ordered"));
-      a.chalans.flatMap((c) => c.items).forEach(add("done"));
+      Store.asPieces(a.bill.items).forEach(add("ordered"));
+      // A delivery without its own carton size uses the size written on the bill.
+      Store.asPieces(a.chalans.flatMap((c) => c.items).map((item) => {
+        const ordered = !item.perCarton && a.bill.items.find((i) => Store.itemKey(i) === Store.itemKey(item));
+        return ordered ? { ...item, perCarton: ordered.perCarton } : item;
+      })).forEach(add("done"));
       // In a completed deal only delivered goods were sold. Money given back for the rest is taken off.
       const extraPaid = Math.max(0, a.paid - a.bill.total);
       const back = a.settled ? Math.max(0, a.settled.amount - extraPaid) : 0;
@@ -118,8 +123,9 @@
     const missing = list.filter((s) => s.missing).length;
     const total = (pick) => Store.sum(Store.clients, pick);
     const received = Store.sum(Store.data.payments.filter((p) => inPeriod(p.date)), (p) => p.cash + p.bank);
-    const onBills = Store.addCounts(Store.clients.map((c) => c.count));
     const deals = Store.clients.flatMap((c) => c.accounts).filter((a) => a.entries.length);
+    const onBills = (part) => Store.tally(Store.asPieces(deals.flatMap((a) => a.items).map((i) => ({ ...i, pieces: i[part] }))));
+    const unsized = new Map(list.flatMap((s) => inUnit(s, "Cartons")).map((i) => [Store.key(i.product), i.product]));
     const toPay = total((c) => c.toPay);
     const unrated = total((c) => c.unrated);
     const none = "Nothing sold in this period.";
@@ -134,6 +140,8 @@
         <div><dt>Goods sold</dt><dd>${quantity(Store.tally(list.flatMap((s) => s.items)))}</dd></div>
         <div><dt>Clients who bought</dt><dd>${num(new Set(list.map((s) => s.client.id)).size)}</dd></div>
       </dl>
+      ${unsized.size ? `<p class="callout">Pieces in one carton is not set for ${[...unsized.values()].map(esc).join(", ")}, so these cartons are not counted as pieces.
+        Set it in <a href="#/catalog">Catalog</a>, or edit the bill or chalan.</p>` : ""}
       <div class="halves">
         ${ranking("products", "Top products", units, (by) => topProducts(list, by), none)}
         ${ranking("clients", "Top clients", ["Amount", ...units], (by) => topClients(list, by), none)}
@@ -143,13 +151,13 @@
         <section class="panel"><div class="toolbar"><h2>Still to do</h2><a class="muted" href="#/due-delivery">Due delivery</a></div>
           <dl class="todo">
             <div><dt>Open advance left to deliver</dt><dd>${money(total((c) => c.due))}</dd></div>
-            <div><dt>Left to deliver on bills</dt><dd>${quantity(onBills.left, onBills.ordered)}</dd></div>
+            <div><dt>Left to deliver on bills</dt><dd>${quantity(onBills("left"), onBills("pieces"))}</dd></div>
             <div><dt>Clients still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
             <div><dt>Chalans without a rate</dt><dd class="${unrated ? "wait" : ""}">${num(unrated)}</dd></div>
             <div><dt>Deals in Complete pending</dt><dd>${num(deals.filter((a) => !a.open).length)}</dd></div>
           </dl></section>
       </div>
-      <p class="hint">A bill counts as sold on its bill date. Goods from an open advance count when they are delivered. Extra charges are not included.</p>`;
+      <p class="hint">A bill counts as sold on its bill date. Goods from an open advance count when they are delivered. Cartons are counted as pieces. Extra charges are not included.</p>`;
   }
 
   document.addEventListener("click", (event) => {

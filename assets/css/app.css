@@ -239,6 +239,9 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .l-unit { padding: 0 6px; }
 .line-head span:nth-child(2), .line-head span:nth-child(n + 4), .l-pieces, .l-rate, .l-amount { text-align: right; }
 .l-amount { font-weight: 500; white-space: nowrap; }
+.l-carton { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); font-size: 15px; }
+.l-carton input { width: 76px; text-align: right; }
+.l-carton output { color: var(--ink); }
 .unpriced .line { grid-template-columns: minmax(0, 1fr) 90px 110px 36px; }
 .unpriced .l-rate, .unpriced .l-amount, .unpriced .line-head span:nth-child(4), .unpriced .line-head span:nth-child(5) { display: none; }
 .line-tools { display: flex; flex-wrap: wrap; gap: 8px; }

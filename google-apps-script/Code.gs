@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 13; // the website checks this to know what the script can store
+var VERSION = 14; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -26,9 +26,10 @@ var TABLES = {
   },
   catalog: {
     sheet: 'Catalog',
-    cols: { id: 'Product ID', name: 'Product', size: 'Size' },
-    nums: [],
-    autoCreate: true // an older spreadsheet gets this tab by itself
+    cols: { id: 'Product ID', name: 'Product', size: 'Size', perCarton: 'Pieces per Carton' },
+    nums: ['perCarton'],
+    autoCreate: true, // an older spreadsheet gets this tab by itself
+    added: { perCarton: '' }
   },
   payments: {
     sheet: 'Payments',
@@ -45,20 +46,23 @@ var TABLES = {
     sheet: 'Bills',
     cols: {
       id: 'Bill ID', date: 'Bill Date', billNo: 'Bill No', client: 'Client', product: 'Product', pieces: 'Pieces',
-      unit: 'Unit', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', kind: 'Bill Type', total: 'Bill Amount'
+      unit: 'Unit', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', kind: 'Bill Type', total: 'Bill Amount',
+      perCarton: 'Pieces per Carton'
     },
-    nums: ['pieces', 'rate', 'amount', 'total'],
-    added: { kind: '', total: '', unit: '' }
+    nums: ['pieces', 'rate', 'amount', 'total', 'perCarton'],
+    added: { kind: '', total: '', unit: '', perCarton: '' }
   },
   chalans: {
     sheet: 'Deliveries',
     cols: {
       id: 'Chalan ID', date: 'Date', chalanNo: 'Chalan No', client: 'Client', billNo: 'Bill No', product: 'Product',
-      pieces: 'Pieces', unit: 'Unit', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
+      pieces: 'Pieces', unit: 'Unit', rate: 'Rate', amount: 'Amount', note: 'Note', clientId: 'Client ID', billId: 'Bill ID',
+      perCarton: 'Pieces per Carton'
     },
-    nums: ['pieces', 'rate', 'amount'],
+    nums: ['pieces', 'rate', 'amount', 'perCarton'],
     // The "Pieces" column holds the number. "Unit" says whether it counts pieces, cartons or sets. Empty means pieces.
-    added: { unit: '' }
+    // "Pieces per Carton" is only filled in for cartons.
+    added: { unit: '', perCarton: '' }
   },
   // Extra costs written on a bill only, such as a delivery charge. They never touch the advance.
   charges: {
@@ -303,7 +307,7 @@ function grouped_(key, fields) {
       fields.forEach(function (f) { record[f] = row[f]; });
       list.push(record);
     }
-    if (row.product) record.items.push({ product: row.product, pieces: row.pieces, unit: row.unit, rate: row.rate });
+    if (row.product) record.items.push({ product: row.product, pieces: row.pieces, unit: row.unit, rate: row.rate, perCarton: row.perCarton });
   });
   return list;
 }
@@ -557,7 +561,7 @@ function cleanClient_(c) {
 }
 
 function cleanProduct_(p) {
-  return { id: id_(p.id), name: text_(p.name, 'Product name', true), size: text_(p.size) };
+  return { id: id_(p.id), name: text_(p.name, 'Product name', true), size: text_(p.size), perCarton: number_(p.perCarton, 'Pieces per carton') };
 }
 
 function cleanPayment_(p) {
@@ -645,7 +649,8 @@ function items_(items) {
     if (pieces <= 0) throw fail_('Quantity must be more than zero.');
     return {
       product: text_(item.product, 'Product', true), pieces: pieces,
-      unit: ['Cartons', 'Sets'].indexOf(item.unit) >= 0 ? item.unit : 'Pieces', rate: number_(item.rate, 'Rate')
+      unit: ['Cartons', 'Sets'].indexOf(item.unit) >= 0 ? item.unit : 'Pieces', rate: number_(item.rate, 'Rate'),
+      perCarton: item.unit === 'Cartons' ? number_(item.perCarton, 'Pieces per carton') : ''
     };
   });
 }
