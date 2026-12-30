@@ -87,7 +87,7 @@ to the sales amount.
 A completed deal moves to **Completed deals** at the bottom of the client's page and can no longer be changed. Press
 **Undo** there to open it again. The **Settlements** tab in the sheet keeps one row for each completed deal.
 
-**Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. If a company has several contracts in one year, fill in **Contract**, or press **Add contract** on its page. Each contract then has its own note and investments. The amount is also written in words. It is
+**Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. If a company has several contracts in one year, fill in **Contract**, or press **Add contract** on its page. Each contract then has its own note and investments. A new contract can start while another is still running. Press **Mark as closed** when one is complete. It moves from **Running** to **Closed** and cannot be changed until you press **Open again**. The amount is also written in words. It is
 separate from sales and advances, and is saved in the **Investment Companies** and **Investments** tabs.
 
 **Clients** keeps each company with an optional contact name, number and address. **Catalog** keeps each product
@@ -96,6 +96,8 @@ A client you choose not to save still has an account in Due delivery.
 
 ## Good to know
 
+- **The website opens with the last copy** kept on this computer and then brings the newest from the sheet. While it does,
+  the button at the top says **Updating…**. **Sign out** deletes the copy, so do that on a computer other people use.
 - **Saving happens in the background.** The form closes at once and the corner shows how many changes are still being
   saved. Click it to see them. Keep the page open until it says **All saved**. The browser warns you if you close it too early.
   Without internet, the website keeps trying by itself. A change the sheet refuses stays in the list in red until you

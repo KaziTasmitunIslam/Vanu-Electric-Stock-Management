@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 14; // the website checks this to know what the script can store
+var VERSION = 15; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -89,10 +89,10 @@ var TABLES = {
   // Contract is empty when there is one agreement for the whole year.
   companies: {
     sheet: 'Investment Companies',
-    cols: { id: 'Company ID', year: 'For Year', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address', note: 'Note', contract: 'Contract' },
+    cols: { id: 'Company ID', year: 'For Year', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address', note: 'Note', contract: 'Contract', closed: 'Closed On' },
     nums: [],
     autoCreate: true,
-    added: { note: '', contract: '' }
+    added: { note: '', contract: '', closed: '' } // no closing date means it is still running
   },
   // Money invested in those companies. "For Year" is the year it is meant for, not the year it was paid.
   investments: {
@@ -178,6 +178,7 @@ function doGet() {
 
 function doPost(e) {
   var result;
+  opened_ = {};
   try {
     var request = JSON.parse(e.postData.contents);
     result = { ok: true, data: handle_(request) };
@@ -245,13 +246,21 @@ function fail_(message, code) {
 
 /* ---------- Reading ---------- */
 
+// Reading a tab is the slowest part, so each tab is read once and kept until something is written to it.
+var opened_ = {};
+
 function open_(key) {
+  if (!opened_[key]) opened_[key] = read_(key);
+  return opened_[key];
+}
+
+function read_(key) {
   var table = TABLES[key];
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(table.sheet);
   if (!sheet && table.autoCreate) sheet = createSheet_(table);
   if (!sheet) throw fail_('The "' + table.sheet + '" tab is missing. Run Vanu Electric > Set up sheets and password.');
-  addColumns_(table, sheet);
   var values = sheet.getDataRange().getValues();
+  if (addColumns_(table, sheet, values[0])) values = sheet.getDataRange().getValues();
   var headings = values[0].map(function (h) { return String(h).trim(); });
   var at = {};
   Object.keys(table.cols).forEach(function (col) {
@@ -261,10 +270,11 @@ function open_(key) {
   return { table: table, sheet: sheet, values: values, at: at, width: headings.length };
 }
 
-/** Renames an old heading (Card becomes Bank Amount) or adds the new column at the end. */
-function addColumns_(table, sheet) {
-  if (!table.added) return;
-  var headings = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+/** Renames an old heading (Card becomes Bank Amount) or adds the new column at the end. True if it changed anything. */
+function addColumns_(table, sheet, firstRow) {
+  if (!table.added) return false;
+  var headings = firstRow.map(function (h) { return String(h).trim(); });
+  var changed = false;
   Object.keys(table.added).forEach(function (col) {
     if (headings.indexOf(table.cols[col]) >= 0) return;
     var at = table.added[col] ? headings.indexOf(table.added[col]) : -1;
@@ -274,12 +284,14 @@ function addColumns_(table, sheet) {
     }
     headings[at] = table.cols[col];
     sheet.getRange(1, at + 1).setValue(table.cols[col]).setFontWeight('bold');
+    changed = true;
   });
+  return changed;
 }
 
 function rows_(key) {
   var t = open_(key);
-  var zone = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  var zone = '';
   return t.values.slice(1).filter(function (row) { return row[t.at.id] !== ''; }).map(function (row) {
     var record = {};
     Object.keys(t.at).forEach(function (col) {
@@ -287,6 +299,7 @@ function rows_(key) {
       if (t.table.nums.indexOf(col) >= 0) {
         record[col] = typeof value === 'number' ? value : Number(String(value).replace(/[^0-9.\-]/g, '')) || 0;
       } else if (value instanceof Date) {
+        zone = zone || SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
         record[col] = Utilities.formatDate(value, zone, 'yyyy-MM-dd');
       } else {
         record[col] = String(value);
@@ -500,13 +513,17 @@ function refreshTotals_() {
   t.values.forEach(function (row, i) {
     if (i === 0 || row[t.at.kind] !== OPEN_BILL) return;
     var total = totals[String(row[t.at.id])] || 0;
-    if (row[t.at.total] !== total) t.sheet.getRange(i + 1, t.at.total + 1).setNumberFormat('#,##0.##').setValue(total);
+    if (row[t.at.total] !== total) {
+      delete opened_.bills;
+      t.sheet.getRange(i + 1, t.at.total + 1).setNumberFormat('#,##0.##').setValue(total);
+    }
   });
 }
 
 /** Writes the new rows first and only then deletes the old ones, so a failure never loses data. */
 function put_(key, id, records) {
   var t = open_(key);
+  delete opened_[key];
   var old = [];
   t.values.forEach(function (row, i) { if (i > 0 && String(row[t.at.id]) === id) old.push(i + 1); });
 
@@ -546,6 +563,7 @@ function relabel_(key, idCol, id, col, value) {
   var t = open_(key);
   t.values.forEach(function (row, i) {
     if (i > 0 && String(row[t.at[idCol]]) === id && String(row[t.at[col]]) !== value) {
+      delete opened_[key];
       t.sheet.getRange(i + 1, t.at[col] + 1).setNumberFormat('@').setValue(value);
     }
   });
@@ -626,7 +644,8 @@ function cleanCompany_(c) {
   if (!/^\d{4}$/.test(String(c.year || ''))) throw fail_('Choose the year.');
   return {
     id: id_(c.id), year: String(c.year), name: text_(c.name, 'Company name', true), owner: text_(c.owner),
-    phone: text_(c.phone), address: text_(c.address), note: text_(c.note), contract: text_(c.contract)
+    phone: text_(c.phone), address: text_(c.address), note: text_(c.note), contract: text_(c.contract),
+    closed: c.closed ? date_(c.closed) : ''
   };
 }
 

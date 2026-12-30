@@ -6,6 +6,8 @@
   const Store = window.Store;
   const ALL = "all";
   let shown = ""; // the chosen year, or ALL. Empty picks one.
+  const STATUS = { running: ["Running", (c) => !c.closed], closed: ["Closed", (c) => Boolean(c.closed)], all: ["All", () => true] };
+  let status = "running";
 
   const nextYear = () => String(Number(today().slice(0, 4)) + 1);
   const linkTo = (id) => `#/investment/${encodeURIComponent(id)}`;
@@ -38,17 +40,19 @@
     `<button type="button" class="btn ${style}" data-act="${act}" ${Object.entries(data)
       .map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${label}</button>`;
 
+  const mark = (c) => (c.closed ? `<span class="status done">Closed</span>` : `<span class="status due">Running</span>`);
+
   function rows(search) {
     const words = Store.key(search);
     const list = inYear();
     // The contracts of one company stay together, the company with the most invested first.
     const whole = (c) => Store.sum(list.filter((o) => o.year === c.year && same(o, c)), (o) => o.amount);
-    const found = list.filter((c) => !words || [c.name, ...details(c), c.contract, c.note].some((v) => Store.key(v).includes(words)))
+    const found = list.filter(STATUS[status][1]).filter((c) => !words || [c.name, ...details(c), c.contract, c.note].some((v) => Store.key(v).includes(words)))
       .map((c) => ({ ...c, whole: whole(c) }))
       .sort((a, b) => b.year.localeCompare(a.year) || b.whole - a.whole || Store.key(a.name).localeCompare(Store.key(b.name))
         || a.contract.localeCompare(b.contract, undefined, { numeric: true }));
     if (!found.length) {
-      return `<p class="empty">${Store.data.companies.length ? "No company matches your search in this list."
+      return `<p class="empty">${Store.data.companies.length ? (words ? "No company matches your search in this list." : status === "closed" ? "Nothing is closed yet." : "Nothing is running here.")
         : "No companies yet. Press New company, then add the investments inside it."}</p>`;
     }
     return `<table class="clients">
@@ -57,11 +61,12 @@
       <tbody>${found.map((c) => {
         const about = [year() === ALL ? `For ${c.year}` : "", ...details(c)].filter(Boolean).join(" · ");
         return `<tr>
-          <td class="who"><a href="${linkTo(c.id)}">${esc(c.name)}</a>${c.contract ? `<small class="contract">${esc(contractName(c))}</small>` : ""}${about ? `<small>${esc(about)}</small>` : ""}</td>
+          <td class="who"><a href="${linkTo(c.id)}">${esc(c.name)}</a>${c.contract ? `<small class="contract">${esc(contractName(c))}</small>` : ""}${about ? `<small>${esc(about)}</small>` : ""}
+            <div class="marks">${mark(c)}${c.closed ? ` <small>${date(c.closed)}</small>` : ""}</div></td>
           <td class="last" data-label="Last payment">${c.payments.length ? date(c.payments[0].date) : "–"}</td>
           <td class="n" data-label="Payments">${num(c.payments.length)}</td>
           <td class="n key">${money(c.amount)}<small>${inWords(c.amount)}</small></td>
-          <td class="act">${button("Add investment", "investment", { company: c.id }, "small")}</td>
+          <td class="act">${c.closed ? "" : button("Add investment", "investment", { company: c.id }, "small")}</td>
         </tr>`;
       }).join("")}</tbody></table>`;
   }
@@ -85,7 +90,8 @@
       ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, total("amount"), total("cash"), total("bank"),
         `<div><dt>Companies</dt><dd>${num(new Set(list.map((c) => Store.key(c.name))).size)}</dd></div>`)}
       <section class="panel">
-        <div class="toolbar"><h2>Companies</h2>
+        <div class="toolbar"><div class="tabs" role="group" aria-label="Show companies">${Object.entries(STATUS).map(([id, [label, test]]) =>
+          `<button type="button" data-invest-status="${id}" aria-pressed="${id === status}">${label} <span>${list.filter(test).length}</span></button>`).join("")}</div>
           <input type="search" id="search" aria-label="Search company" placeholder="Search company or contract" value="${esc(search)}"></div>
         <div id="rows">${rows(search)}</div>
       </section>`;
@@ -96,19 +102,23 @@
       .sort((a, b) => b.year.localeCompare(a.year) || a.contract.localeCompare(b.contract, undefined, { numeric: true }));
     const siblings = others.filter((o) => o.year === c.year);
     const elsewhere = others.filter((o) => o.year !== c.year);
-    const links = (list, label) => list.map((o) => `<a href="${linkTo(o.id)}">${esc(label(o))}</a>`).join(", ");
+    const links = (list, label) => list.map((o) => `<a href="${linkTo(o.id)}">${esc(label(o))}</a>${o.closed ? " (closed)" : ""}`).join(", ");
     const place = [c.year, c.contract && `contract ${c.contract}`].filter(Boolean).join(", ");
     return `<a class="back" href="#/investment">All companies</a>
       <div class="title-row"><div><h1>${esc(c.name)}</h1>
+        <div class="marks">${mark(c)}${c.closed ? ` <small>Closed on ${date(c.closed)}</small>` : ""}</div>
         <p>${esc([`Investment for ${c.year}`, ...(c.contract || siblings.length ? [contractName(c)] : []), ...details(c)].join(" · "))}</p>
         ${c.note ? `<p class="company-note"><b>Note for ${esc(place)}:</b> ${esc(c.note)}</p>` : ""}
         ${siblings.length ? `<p>Other contracts for ${esc(c.year)}: ${links(siblings, (o) => o.contract || "No contract")}</p>` : ""}
         ${elsewhere.length ? `<p>Other years: ${links(elsewhere, (o) => [o.year, o.contract && `(${o.contract})`].filter(Boolean).join(" "))}</p>` : ""}</div>
-        <div class="actions">${button("Edit company", "company", { id: c.id })}${button("Add contract", "company", { company: c.id, year: c.year })}${button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
+        <div class="actions">${c.closed ? button("Open again", "reopenCompany", { id: c.id })
+          : button("Edit company", "company", { id: c.id }) + button("Mark as closed", "closeCompany", { id: c.id })}${
+          button("Add contract", "company", { company: c.id, year: c.year }, c.closed ? "primary" : "")}${
+          c.closed ? "" : button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
       ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, siblings.length
         ? `<div><dt>All contracts for ${esc(c.year)}</dt><dd>${money(Store.sum([c, ...siblings], (o) => o.amount))}</dd></div>` : "")}
       <section class="panel"><div class="toolbar"><h2>Investments</h2></div>
-      ${!c.payments.length ? `<p class="empty">No investment yet. Press Add investment to enter the first one.</p>` : `<table class="clients invested">
+      ${!c.payments.length ? `<p class="empty">No investment yet.${c.closed ? "" : " Press Add investment to enter the first one."}</p>` : `<table class="clients invested">
         <thead><tr><th>Date</th><th>Paid by</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
         <tbody>${c.payments.map((i) => {
           const [way, numbers] = paidWith(i);
@@ -117,11 +127,18 @@
             <td data-label="Paid by">${esc(way)}${numbers ? `<small>${esc(numbers)}</small>` : ""}
               ${i.cash && i.bank ? `<small>${money(i.cash)} cash, ${money(i.bank)} bank</small>` : ""}</td>
             <td class="n key">${money(i.amount)}<small>${inWords(i.amount)}</small></td>
-            <td class="act">${button("Edit", "investment", { company: c.id, id: i.id }, "link")}</td></tr>`;
+            <td class="act">${c.closed ? "" : button("Edit", "investment", { company: c.id, id: i.id }, "link")}</td></tr>`;
         }).join("")}</tbody></table>`}</section>`;
   }
 
   document.addEventListener("click", (event) => {
+    const group = event.target.closest("[data-invest-status]");
+    if (group) {
+      status = group.dataset.investStatus;
+      window.App.render();
+      window.UI.$(`[data-invest-status="${status}"]`).focus();
+      return;
+    }
     const choice = event.target.closest("[data-invest-year]");
     if (!choice) return;
     shown = choice.dataset.investYear;

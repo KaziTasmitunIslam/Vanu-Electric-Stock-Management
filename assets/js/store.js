@@ -41,7 +41,7 @@
       const error = new Error(reply.error);
       error.code = reply.code;
       error.again = /sheet is busy/i.test(reply.error);
-      if (reply.code === "AUTH") localStorage.removeItem(TOKEN_KEY);
+      if (reply.code === "AUTH") forget();
       throw error;
     }
     return reply.data;
@@ -63,6 +63,7 @@
      because a chalan can need the client saved just before it. The screen shows the last copy of the sheet plus
      every change still in the queue. */
 
+  const COPY_KEY = "vanu-electric-copy";
   const QUEUE_KEY = "vanu-electric-unsaved";
   const PAUSES = [3, 6, 12, 30]; // seconds before trying again
 
@@ -71,6 +72,22 @@
   let working = false;
   let timer = 0;
   let line = Promise.resolve();
+
+  // The last copy is also kept on this computer until signing out, so the website can open at once.
+  function keep(data) {
+    if (!Store.signedIn()) return; // signed out while the answer was on its way
+    sheet = data;
+    if (!API_URL) return;
+    try {
+      localStorage.setItem(COPY_KEY, JSON.stringify({ at: Date.now(), data }));
+    } catch {
+      localStorage.removeItem(COPY_KEY); // too big or blocked: the website then waits for the sheet
+    }
+  }
+  function forget() {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(COPY_KEY);
+  }
 
   // The data as it will be once this change is saved.
   function apply(data, { action, body }) {
@@ -125,7 +142,7 @@
       job.state = "saving";
       changed();
       try {
-        sheet = await inLine(() => send(job.action, job.body));
+        keep(await inLine(() => send(job.action, job.body)));
       } catch (err) {
         job.error = err.message;
         if (err.code === "AUTH") job.state = "waiting"; // goes on after signing in
@@ -365,13 +382,14 @@
     clients: [],
     label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, UNITS, unitOf, itemKey, tally, perCarton, asPieces, addCounts, unratedOf, paidOf,
 
-    signedIn: () => !API_URL || Boolean(localStorage.getItem(TOKEN_KEY)),
+    // The token starts with the time it expires.
+    signedIn: () => !API_URL || Number((localStorage.getItem(TOKEN_KEY) || "").split(".")[0]) > Date.now(),
     async login(password) {
       const { token } = await call("login", { password });
       localStorage.setItem(TOKEN_KEY, token);
     },
     logout() {
-      localStorage.removeItem(TOKEN_KEY);
+      forget();
       sheet = EMPTY;
       Store.set(EMPTY);
     },
@@ -380,7 +398,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 14);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 15);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -388,12 +406,24 @@
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
       const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
       const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
-      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], companies: (data.companies || []).map((c) => ({ note: "", contract: "", ...c })), investments: data.investments || [] };
+      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: data.investments || [] };
       Store.data = data;
       Store.clients = buildClients(data);
     },
+    // Shows the copy kept on this computer. Returns when it was made, or 0 if there is none.
+    openCopy() {
+      try {
+        const { at, data } = JSON.parse(localStorage.getItem(COPY_KEY));
+        sheet = data;
+        showAll();
+        return at;
+      } catch {
+        sheet = EMPTY;
+        return 0;
+      }
+    },
     async load() {
-      sheet = await inLine(() => send("load", {}));
+      keep(await inLine(() => send("load", {})));
       showAll();
       sendQueue();
     },
@@ -420,7 +450,7 @@
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
       const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
-      const needs = sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

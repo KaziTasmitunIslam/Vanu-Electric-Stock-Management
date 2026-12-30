@@ -950,7 +950,7 @@
         const about = { name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address") };
         // The other contracts of this company in the same year keep the same name and details.
         const others = !old ? [] : all.filter((c) => c.id !== id && c.year === old.year && Store.key(c.name) === Store.key(old.name));
-        const saved = [{ id: recordId, year: chosen, ...about, contract, note: text(form, "note") }, ...others.map((c) => ({ ...c, ...about }))];
+        const saved = [{ id: recordId, year: chosen, ...about, contract, note: text(form, "note"), closed: old ? old.closed : "" }, ...others.map((c) => ({ ...c, ...about }))];
         const slot = (c) => [c.year, Store.key(c.name), Store.key(c.contract)].join("|");
         const taken = new Set(all.filter((c) => !saved.some((s) => s.id === c.id)).map(slot));
         saved.forEach((c) => {
@@ -964,6 +964,31 @@
         return { settled: true, records: { companies: saved }, go: linkTo(recordId) };
       }
     });
+  }
+
+  // A closed contract, or a closed year without one, can be read but not changed until it is opened again.
+  function closeCompany({ id }) {
+    const old = Store.data.companies.find((c) => c.id === id);
+    open({
+      title: old.contract ? `Close contract ${old.contract}` : `Close ${old.year} for ${old.name}`,
+      subtitle: old.contract ? `${old.name}, ${old.year}` : "",
+      submit: "Mark as closed",
+      body: `${field("closed", "Closing date", today(), { type: "date", required: true, wide: true })}
+        <p class="hint wide">Its note and investments stay. You can open it again later.</p>`,
+      save: (form) => ({ settled: true, records: { companies: [{ ...old, closed: text(form, "closed", "Closing date") }] } })
+    });
+  }
+
+  async function reopenCompany({ id }) {
+    const old = Store.data.companies.find((c) => c.id === id);
+    if (!(await ask(`Open ${old.contract ? `contract ${old.contract}` : old.year} with ${old.name} again?`, "Open again", false))) return;
+    const records = { companies: [{ ...old, closed: "" }] };
+    try {
+      Store.save(records, window.Saving.describe(records));
+    } catch (err) {
+      toast(err.message);
+    }
+    window.App.render();
   }
 
   function investment({ id, company: companyId }) {
@@ -1018,5 +1043,5 @@
     });
   }
 
-  window.Forms = { company, investment, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
+  window.Forms = { company, closeCompany, reopenCompany, investment, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
 })();

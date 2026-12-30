@@ -10,6 +10,8 @@
   const search = { "due-delivery": "", bills: "", investment: "", clients: "", catalog: "" };
   let state = "loading"; // loading, ready or failed
   let failure = "";
+  let updating = false; // a newer copy is on its way
+  let copyFrom = 0; // when the shown copy was made, if it is not the newest
 
   // A deal is complete only after it is settled. Until then it waits in Complete pending.
   const FILTERS = {
@@ -526,10 +528,11 @@
     const invoice = Store.bill(billRoute());
     const notice = Store.demo
       ? "Demo mode with sample data. Nothing you enter is saved until you connect your Google Sheet (see README)."
-      : Store.outdated ? "Some new details, such as investments, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
+      : copyFrom && !updating ? `Could not reach Google Sheets. You see the copy from ${new Date(copyFrom).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. Press Refresh to try again.`
+      : Store.outdated && !updating ? "Some new details, such as investments, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
     $("#notice").textContent = notice;
     $("#notice").hidden = !notice;
-    $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +
+    $("#bar-end").innerHTML = !signedIn ? "" : button(updating ? "Updating…" : "Refresh", "refresh", {}, "small") +
       (Store.demo ? "" : button("Sign out", "logout", {}, "small"));
 
     const html = !signedIn ? loginView()
@@ -572,21 +575,29 @@
     $(list).innerHTML = html;
   }
 
-  async function load() {
-    const first = state !== "ready";
-    if (first) { state = "loading"; render(); }
+  // Opens with the last copy when there is one, then brings the newest from the sheet.
+  async function load(asked = false) {
+    if (updating) return;
+    updating = true;
+    if (state !== "ready") {
+      copyFrom = Store.openCopy();
+      state = copyFrom ? "ready" : "loading";
+    }
+    render();
     try {
       await Store.load();
-      state = "ready";
-      if (!first) toast("Up to date");
+      state = Store.signedIn() ? "ready" : "loading";
+      copyFrom = 0;
+      if (asked) toast("Up to date");
     } catch (err) {
       if (err.code !== "AUTH") {
         failure = err.message;
-        if (first) state = "failed";
-        else toast(err.message);
-      }
+        if (state === "loading") state = "failed";
+        else if (asked) toast(err.message);
+      } else state = "loading";
     }
-    render();
+    updating = false;
+    window.App.refresh();
   }
 
   /* ---------- Events ---------- */
@@ -618,7 +629,7 @@
     if (!target) return;
     const { act, client, bill, id, amount, company, year } = target.dataset;
     const clientId = client || routeId();
-    if (act === "refresh") load();
+    if (act === "refresh") load(true);
     else if (act === "logout") {
       if (Store.queue().length) { toast("Wait until everything is saved, then sign out."); return; }
       Store.logout();

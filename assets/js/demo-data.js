@@ -10,9 +10,9 @@ window.VANU_DEMO = function () {
   return {
     companies: [
       { id: "demo-w1", year: "2027", name: "Sample Fan Industries", owner: "Sample owner", phone: "01700-000011", address: "Sample address 11", note: "Half before June, the rest before the season" },
-      { id: "demo-w3", year: "2027", name: "Sample Motor House", owner: "", phone: "", address: "", note: "Motors only", contract: "A-1" },
+      { id: "demo-w3", year: "2027", name: "Sample Motor House", owner: "", phone: "", address: "", note: "Motors only", contract: "A-1", closed: "2026-12-10" },
       { id: "demo-w4", year: "2027", name: "Sample Motor House", owner: "", phone: "", address: "", note: "", contract: "A-2" },
-      { id: "demo-w2", year: "2026", name: "Sample Cable Works", owner: "", phone: "", address: "" }
+      { id: "demo-w2", year: "2026", name: "Sample Cable Works", owner: "", phone: "", address: "", closed: "2026-10-31" }
     ],
     investments: [
       { id: "demo-v1", companyId: "demo-w1", date: "2026-06-05", amount: 500000, cash: 100000, bank: 400000,
