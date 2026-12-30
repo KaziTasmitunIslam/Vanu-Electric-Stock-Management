@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 11; // the website checks this to know what the script can store
+var VERSION = 12; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -84,9 +84,10 @@ var TABLES = {
   // A company you invest in, for one year. The same company in another year is another row.
   companies: {
     sheet: 'Investment Companies',
-    cols: { id: 'Company ID', year: 'For Year', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address' },
+    cols: { id: 'Company ID', year: 'For Year', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address', note: 'Note' },
     nums: [],
-    autoCreate: true
+    autoCreate: true,
+    added: { note: '' }
   },
   // Money invested in those companies. "For Year" is the year it is meant for, not the year it was paid.
   investments: {
@@ -619,7 +620,7 @@ function cleanCompany_(c) {
   if (!/^\d{4}$/.test(String(c.year || ''))) throw fail_('Choose the year.');
   return {
     id: id_(c.id), year: String(c.year), name: text_(c.name, 'Company name', true), owner: text_(c.owner),
-    phone: text_(c.phone), address: text_(c.address)
+    phone: text_(c.phone), address: text_(c.address), note: text_(c.note)
   };
 }
 

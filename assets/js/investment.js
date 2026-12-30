@@ -37,7 +37,7 @@
 
   function rows(search) {
     const words = Store.key(search);
-    const found = inYear().filter((c) => !words || [c.name, ...details(c)].some((v) => Store.key(v).includes(words)))
+    const found = inYear().filter((c) => !words || [c.name, ...details(c), c.note].some((v) => Store.key(v).includes(words)))
       .sort((a, b) => b.year.localeCompare(a.year) || b.amount - a.amount || a.name.localeCompare(b.name));
     if (!found.length) {
       return `<p class="empty">${Store.data.companies.length ? "No company matches your search in this list."
@@ -89,19 +89,19 @@
     return `<a class="back" href="#/investment">All companies</a>
       <div class="title-row"><div><h1>${esc(c.name)}</h1>
         <p>${esc([`Investment for ${c.year}`, ...details(c)].join(" · "))}</p>
+        ${c.note ? `<p class="company-note"><b>Note for ${esc(c.year)}:</b> ${esc(c.note)}</p>` : ""}
         ${others.length ? `<p>Other years: ${others.map((o) => `<a href="${linkTo(o.id)}">${esc(o.year)}</a>`).join(", ")}</p>` : ""}</div>
         <div class="actions">${button("Edit company", "company", { id: c.id })}${button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
       ${figures(`Invested for ${esc(c.year)}`, c.amount, c.cash, c.bank)}
       <section class="panel"><div class="toolbar"><h2>Investments</h2></div>
       ${!c.payments.length ? `<p class="empty">No investment yet. Press Add investment to enter the first one.</p>` : `<table class="clients invested">
-        <thead><tr><th>Date</th><th>Paid by</th><th>Note</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
+        <thead><tr><th>Date</th><th>Paid by</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
         <tbody>${c.payments.map((i) => {
           const [way, numbers] = paidWith(i);
           return `<tr>
-            <td class="who"><b>${date(i.date)}</b></td>
+            <td class="who"><b>${date(i.date)}</b>${i.note ? `<small>${esc(i.note)}</small>` : ""}</td>
             <td data-label="Paid by">${esc(way)}${numbers ? `<small>${esc(numbers)}</small>` : ""}
               ${i.cash && i.bank ? `<small>${money(i.cash)} cash, ${money(i.bank)} bank</small>` : ""}</td>
-            <td ${i.note ? `data-label="Note"` : ""}>${esc(i.note)}</td>
             <td class="n key">${money(i.amount)}<small>${inWords(i.amount)}</small></td>
             <td class="act">${button("Edit", "investment", { company: c.id, id: i.id }, "link")}</td></tr>`;
         }).join("")}</tbody></table>`}</section>`;

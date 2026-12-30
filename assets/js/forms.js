@@ -874,7 +874,7 @@
   function company({ id, year = "" }) {
     const all = Store.data.companies;
     const old = id ? all.find((c) => c.id === id) : null;
-    const value = old || { name: "", owner: "", phone: "", address: "" };
+    const value = old || { name: "", owner: "", phone: "", address: "", note: "" };
     const recordId = id || Store.newId();
     const { nextYear, linkTo, show } = window.Investment;
     const forYear = old ? old.year : year || nextYear();
@@ -894,6 +894,7 @@
         ${field("owner", "Owner name", value.owner)}
         ${field("phone", "Number", value.phone)}
         ${field("address", "Address", value.address, { wide: true })}
+        ${field("note", "Note", value.note, { wide: true, hint: "Only for this year" })}
         ${used ? `<p class="hint wide">To delete this company, delete its investments first.</p>` : ""}
         <datalist id="company-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
       onRemove: old && !used && { type: "companies", id, go: "#/investment" },
@@ -915,7 +916,8 @@
         return {
           settled: true,
           records: { companies: [{
-            id: recordId, year: chosen, name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address")
+            id: recordId, year: chosen, name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address"),
+            note: text(form, "note")
           }] }, go: linkTo(recordId)
         };
       }
@@ -936,8 +938,7 @@
       body: `
         ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
         ${field("total", "Amount", old ? old.amount : "", { number: true, required: true, wide: true, hint: "The amount in words shows here" })}
-        ${paidBy(old || undefined)}
-        ${field("note", "Note", old ? old.note : "", { wide: true })}`,
+        ${paidBy(old || undefined)}`,
       onRemove: old && { type: "investments", id },
       removeText: old && `Delete the ${money(old.amount)} investment in ${owner.name} on ${date(old.date)}?`,
       live(form) {
@@ -967,7 +968,8 @@
           settled: true,
           records: { investments: [{
             id: recordId, companyId, date: day,
-            amount: total, words: inWords(total), ...paid, note: text(form, "note")
+            amount: total, words: inWords(total), ...paid,
+            note: old ? old.note : "" // from before the note moved to the company
           }] }, go: linkTo(companyId)
         };
       }
