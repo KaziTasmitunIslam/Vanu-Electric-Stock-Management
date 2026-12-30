@@ -112,6 +112,8 @@
           <td class="n" data-label="${onBill ? "Ordered" : "Advance"}">${onBill ? quantity(count.ordered) : money(a.paid)}</td>
           <td class="n" data-label="Delivered">${onBill ? quantity(count.done, count.ordered) : money(a.delivered)}</td>
           <td class="n key">${left}
+            ${s ? "" : a.items.filter((i) => i.left > 0).map((i) =>
+              `<small class="left-item">${esc(i.product)} <span>${itemQuantity(i, i.left)}</span></small>`).join("")}
             ${!s && a.unrated ? `<small class="wait">${plural(a.unrated, "chalan")} without rate</small>` : ""}
             ${!s && a.toPay ? `<small class="bad">${money(a.toPay)} still to pay</small>` : ""}
             ${!s && a.piecesOver ? `<small class="bad">${quantity(count.over)} over bill</small>` : ""}</td>

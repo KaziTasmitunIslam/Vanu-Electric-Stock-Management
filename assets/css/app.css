@@ -110,6 +110,8 @@ th:last-child, td:last-child { padding-right: 20px; }
 .who a { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .who a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .key small { font-weight: 400; }
+.clients .left-item { margin-top: 3px; overflow-wrap: anywhere; }
+.left-item span { margin-left: 6px; color: var(--ink); white-space: nowrap; }
 .who b { font-weight: 600; }
 .directory td { vertical-align: middle; overflow-wrap: anywhere; }
 .directory .who { width: 30%; }
@@ -283,7 +285,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .figures.three { grid-template-columns: 1fr 1fr; }
 }
 
-@media (min-width: 641px) and (max-width: 780px) {
+@media (min-width: 641px) and (max-width: 820px) {
   .clients :is(th, td):nth-child(2) { display: none; }
 }
 
