@@ -514,7 +514,11 @@
   const companyRoute = () => decodeURIComponent((location.hash.match(/^#\/investment\/([^/]+)/) || [])[1] || "");
   const billRoute = () => decodeURIComponent((location.hash.match(/^#\/bills\/([^/]+)/) || [])[1] || "");
 
-  function render(go) {
+  let shown = ""; // the screen as it was last drawn
+
+  // Draws the screen. In the background (after a save) it only redraws what really changed,
+  // and keeps the search box and the opened deals as they are.
+  function render(go, background = false) {
     if (go && go !== location.hash) { location.hash = go; return; } // hashchange renders again
     const signedIn = Store.signedIn();
     const client = Store.client(routeId());
@@ -527,15 +531,25 @@
     $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +
       (Store.demo ? "" : button("Sign out", "logout", {}, "small"));
 
-    if (!signedIn) view.innerHTML = loginView();
-    else if (state === "loading") view.innerHTML = loadingView();
-    else if (state === "failed") view.innerHTML = failedView();
-    else if (section() === "home") view.innerHTML = window.Home.view();
-    else if (section() === "investment") view.innerHTML = window.Investment.view(companyRoute(), search.investment);
-    else if (section() === "bills") view.innerHTML = invoice ? invoiceView(invoice) : billsView();
-    else if (section() === "clients") view.innerHTML = clientsView();
-    else if (section() === "catalog") view.innerHTML = catalogView();
-    else view.innerHTML = client ? clientView(client) : listView();
+    const html = !signedIn ? loginView()
+      : state === "loading" ? loadingView()
+      : state === "failed" ? failedView()
+      : section() === "home" ? window.Home.view()
+      : section() === "investment" ? window.Investment.view(companyRoute(), search.investment)
+      : section() === "bills" ? (invoice ? invoiceView(invoice) : billsView())
+      : section() === "clients" ? clientsView()
+      : section() === "catalog" ? catalogView()
+      : client ? clientView(client) : listView();
+    if (!background) view.innerHTML = html;
+    else if (html !== shown) {
+      const box = document.activeElement.id === "search" ? document.activeElement : null;
+      const cursor = box && [box.selectionStart, box.selectionEnd];
+      const opened = window.UI.$$("details", view).map((d) => d.open);
+      view.innerHTML = html;
+      window.UI.$$("details", view).forEach((d, i) => { d.open = Boolean(opened[i]); });
+      if (box && $("#search")) { $("#search").focus(); $("#search").setSelectionRange(...cursor); }
+    }
+    shown = html;
 
     window.UI.$$(".nav a").forEach((a) => {
       if (a.hash === `#/${section()}`) a.setAttribute("aria-current", "page");
@@ -545,9 +559,16 @@
     document.title = `${invoice ? `Bill ${invoice.billNo} ${invoice.client.name}` : signedIn && client ? client.name : TITLES[section()]} · Vanu Electric`;
     const options = (clients) => clients.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join("");
     // The browser shows the label under the name.
-    $("#client-list").innerHTML = Store.clients.filter((c) => c.listed === "Yes")
-      .map((c) => `<option value="${esc(c.name)}" ${c.address ? `label="${esc(c.address)}"` : ""}></option>`).join("");
-    $("#account-list").innerHTML = options(Store.clients);
+    suggest("#client-list", Store.clients.filter((c) => c.listed === "Yes")
+      .map((c) => `<option value="${esc(c.name)}" ${c.address ? `label="${esc(c.address)}"` : ""}></option>`).join(""));
+    suggest("#account-list", options(Store.clients));
+  }
+
+  const suggested = {};
+  function suggest(list, html) {
+    if (suggested[list] === html) return; // rewriting it would close an open list
+    suggested[list] = html;
+    $(list).innerHTML = html;
   }
 
   async function load() {
@@ -597,7 +618,12 @@
     const { act, client, bill, id, amount, company, year } = target.dataset;
     const clientId = client || routeId();
     if (act === "refresh") load();
-    else if (act === "logout") { Store.logout(); state = "loading"; render(); }
+    else if (act === "logout") {
+      if (Store.queue().length) { toast("Wait until everything is saved, then sign out."); return; }
+      Store.logout();
+      state = "loading";
+      render();
+    }
     else if (act === "print") window.print();
     else if (act === "advance") window.Forms.advance({ clientId });
     else window.Forms[act]({ clientId, billId: bill, id, amount, company, year });
@@ -629,7 +655,8 @@
 
   window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); view.focus({ preventScroll: true }); });
 
-  window.App = { render };
+  window.App = { render, refresh: () => render("", true) };
+  if (Store.queue().length) Store.onQueue(); // left over from before the page was reloaded
   if (Store.signedIn()) load();
   else render();
 })();

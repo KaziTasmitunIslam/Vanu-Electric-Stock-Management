@@ -7,10 +7,8 @@
   const dialog = $("#form-dialog");
 
   let dirty = false;
-  let busy = false;
 
   async function close() {
-    if (busy) return;
     if (dirty && !(await ask("Close without saving what you typed?", "Close without saving"))) return;
     dirty = false;
     dialog.close();
@@ -258,40 +256,24 @@
       $(".live", form).innerHTML = live ? live(form) : "";
     };
 
-    async function run(work, message) {
-      busy = true;
-      error.hidden = true;
-      const buttons = $$("button", form);
-      const main = $("[type=submit]", form);
-      buttons.forEach((b) => { b.disabled = true; });
-      main.textContent = "Saving…";
+    // Closes the form at once. The change is saved in the background (see store.js).
+    function finish(change, go) {
       try {
-        const next = await work();
-        dirty = false;
-        dialog.close();
-        toast(message);
-        window.App.render(next);
+        change();
       } catch (err) {
-        if (err.code === "AUTH") {
-          dialog.close();
-          window.App.render();
-          toast("Your sign-in has expired. Please sign in and enter it again.");
-          return;
-        }
         error.textContent = err.message;
         error.hidden = false;
-      } finally {
-        busy = false;
-        buttons.forEach((b) => { b.disabled = false; });
-        main.textContent = submit;
+        return;
       }
+      dirty = false;
+      dialog.close();
+      window.App.render(go);
     }
 
     form.addEventListener("input", () => { dirty = true; error.hidden = true; refresh(); });
     form.addEventListener("change", refresh);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (busy) return;
       let job;
       try {
         job = save(form);
@@ -303,14 +285,14 @@
         if (err.input) err.input.focus();
         return;
       }
-      run(async () => { await Store.save(job.records); return job.go; }, job.message);
+      finish(() => Store.save(job.records, window.Saving.describe(job.records)), job.go);
     });
     form.addEventListener("click", async (event) => {
       const target = event.target.closest("button");
       if (!target) return;
       if (target.dataset.close !== undefined) close();
       if (target.dataset.remove !== undefined && await ask(removeText, "Delete")) {
-        run(async () => { await Store.remove(onRemove.type, onRemove.id); return onRemove.go; }, "Deleted");
+        finish(() => Store.remove(onRemove.type, onRemove.id, window.Saving.describeRemoval(onRemove.type, onRemove.id)), onRemove.go);
       }
       if (target.dataset.line === "add") {
         $(".line-rows", form).insertAdjacentHTML("beforeend", line());
@@ -427,7 +409,7 @@
             date: text(form, "date", "Date received"), ...readPayment(form), note
           });
         }
-        return { records, message: records.bills.length ? "Bill saved" : "Advance saved", go: `#/due-delivery/${client.id}` };
+        return { records, go: `#/due-delivery/${client.id}` };
       }
     });
   }
@@ -454,8 +436,7 @@
         records: { payments: [{
           id: recordId, clientId, billId: form.elements.billId.value,
           date: text(form, "date", "Date received"), ...readPayment(form), note: text(form, "note")
-        }] },
-        message: "Payment saved"
+        }] }
       })
     });
   }
@@ -605,7 +586,6 @@
             chalanNo: text(form, "chalanNo", "Chalan no"), date: text(form, "date", "Delivery date"),
             items: form.elements.billId.value ? readWanted(form) : readItems(form), note: text(form, "note")
           }] },
-          message: "Chalan saved",
           go: `#/due-delivery/${client.id}`
         };
       }
@@ -633,8 +613,7 @@
           kind: "Fixed", total: amount(form.elements.billTotal, "Bill amount"),
           items: readBillItems(form), note: text(form, "note")
         }] },
-        knownItems: old.items,
-        message: "Bill saved"
+        knownItems: old.items
       })
     });
   }
@@ -687,8 +666,7 @@
         const moved = choices.filter((c) => chosen.includes(c) !== (c.billId === recordId));
         return {
           settled: true,
-          records: { bills: [record], chalans: moved.map((c) => ({ ...c, billId: chosen.includes(c) ? recordId : "" })) },
-          message: "Bill saved"
+          records: { bills: [record], chalans: moved.map((c) => ({ ...c, billId: chosen.includes(c) ? recordId : "" })) }
         };
       }
     });
@@ -785,8 +763,7 @@
         });
         return {
           settled: true,
-          records,
-          message: "Deal completed"
+          records
         };
       }
     });
@@ -797,8 +774,7 @@
     const back = settled.billId ? "The bill opens again" : "Its entries go back to the open advance, together with any newer ones";
     if (!(await ask(`Undo this completed deal? ${back}.`, "Undo"))) return;
     try {
-      await Store.remove("settlements", id);
-      toast("Deal opened again");
+      Store.remove("settlements", id, window.Saving.describeRemoval("settlements", id));
     } catch (err) {
       toast(err.message);
     }
@@ -832,8 +808,7 @@
           settled: true,
           records: { charges: [{
             id: recordId, clientId, billId, name, amount: value, paid: form.elements.paid.checked ? "Yes" : "No"
-          }] },
-          message: "Charge saved"
+          }] }
         };
       }
     });
@@ -867,8 +842,7 @@
             id: recordId, name, person: text(form, "person"), phone: text(form, "phone"),
             address: text(form, "address"), note: text(form, "note"),
             listed: !old || form.elements.listed.checked ? "Yes" : "No"
-          }] },
-          message: "Client saved"
+          }] }
         };
       }
     });
@@ -890,7 +864,7 @@
         const record = { id: recordId, name: text(form, "name", "Product name"), size: text(form, "size") };
         const twin = Store.productByLabel(Store.label(record));
         if (twin && twin.id !== recordId) throw new Problem("This product and size is already in the catalog.", form.elements.name);
-        return { settled: true, records: { catalog: [record] }, message: "Product saved" };
+        return { settled: true, records: { catalog: [record] } };
       }
     });
   }
@@ -942,8 +916,7 @@
           settled: true,
           records: { companies: [{
             id: recordId, year: chosen, name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address")
-          }] },
-          message: "Company saved", go: linkTo(recordId)
+          }] }, go: linkTo(recordId)
         };
       }
     });
@@ -995,8 +968,7 @@
           records: { investments: [{
             id: recordId, companyId, date: day,
             amount: total, words: inWords(total), ...paid, note: text(form, "note")
-          }] },
-          message: "Investment saved", go: linkTo(companyId)
+          }] }, go: linkTo(companyId)
         };
       }
     });

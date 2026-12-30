@@ -93,6 +93,10 @@ A client you choose not to save still has an account in Due delivery.
 
 ## Good to know
 
+- **Saving happens in the background.** The form closes at once and the corner shows how many changes are still being
+  saved. Click it to see them. Keep the page open until it says **All saved**. The browser warns you if you close it too early.
+  Without internet, the website keeps trying by itself. A change the sheet refuses stays in the list in red until you
+  try again or discard it.
 - **Undo a mistake:** in the Google Sheet, use **File > Version history**.
 - **Editing the sheet by hand** works, but do not change the ID columns or rename the headings.
   Press **Refresh** on the website afterwards.
@@ -110,6 +114,7 @@ A client you choose not to save still has an account in Due delivery.
 | `assets/js/store.js` | Loads and saves data, works out balances |
 | `assets/js/app.js` | The screens |
 | `assets/js/forms.js` | The entry forms |
+| `assets/js/saving.js` | The saving list in the corner |
 | `assets/js/banks.js` | The list of banks |
 | `assets/js/demo-data.js` | Sample data, used only until `API_URL` is filled in |
 | `google-apps-script/Code.gs` | The backend you paste into Google Sheets |

@@ -31,13 +31,16 @@
       });
       reply = await response.json();
     } catch {
-      throw new Error("Could not reach Google Sheets. Check your internet connection and try again.");
+      const error = new Error("Could not reach Google Sheets. Check your internet connection and try again.");
+      error.again = true; // worth trying again
+      throw error;
     } finally {
       clearTimeout(timer);
     }
     if (!reply.ok) {
       const error = new Error(reply.error);
       error.code = reply.code;
+      error.again = /sheet is busy/i.test(reply.error);
       if (reply.code === "AUTH") localStorage.removeItem(TOKEN_KEY);
       throw error;
     }
@@ -49,24 +52,119 @@
   let demo = null;
 
   async function demoCall(action, body) {
-    demo = demo || window.VANU_DEMO();
-    if (action === "save") {
-      for (const [type, records] of Object.entries(body.records)) {
-        for (const record of records) {
-          const at = demo[type].findIndex((r) => r.id === record.id);
-          if (at >= 0) demo[type][at] = record;
-          else demo[type].push(record);
-        }
-      }
-    }
-    if (action === "remove" && body.type === "bills") {
-      demo.chalans = demo.chalans.map((c) => (c.billId === body.id ? { ...c, billId: "" } : c));
-    }
-    if (action === "remove") demo[body.type] = demo[body.type].filter((r) => r.id !== body.id);
+    demo = apply(demo || window.VANU_DEMO(), { action, body });
     return structuredClone(demo);
   }
 
   const send = API_URL ? call : demoCall;
+
+  /* ---------- Saving in the background ----------
+     A change shows on the screen at once and waits in a queue. The queue is sent one change at a time, in order,
+     because a chalan can need the client saved just before it. The screen shows the last copy of the sheet plus
+     every change still in the queue. */
+
+  const QUEUE_KEY = "vanu-electric-unsaved";
+  const PAUSES = [3, 6, 12, 30]; // seconds before trying again
+
+  let sheet = EMPTY; // the last copy that came from the Google Sheet
+  let queue = restore(); // { id, action, body, name, state: waiting | saving | again | refused, error, tries }
+  let working = false;
+  let timer = 0;
+  let line = Promise.resolve();
+
+  // The data as it will be once this change is saved.
+  function apply(data, { action, body }) {
+    const next = { ...data };
+    if (action === "save") {
+      for (const [type, records] of Object.entries(body.records)) {
+        const list = [...(next[type] || [])];
+        for (const record of records) {
+          const at = list.findIndex((r) => r.id === record.id);
+          if (at >= 0) list[at] = record;
+          else list.push(record);
+        }
+        next[type] = list;
+      }
+    }
+    if (action === "remove") {
+      if (body.type === "bills") next.chalans = next.chalans.map((c) => (c.billId === body.id ? { ...c, billId: "" } : c));
+      next[body.type] = (next[body.type] || []).filter((r) => r.id !== body.id);
+    }
+    return next;
+  }
+
+  // Kept until this tab is closed, so reloading the page does not lose what is still waiting.
+  function restore() {
+    try {
+      return JSON.parse(sessionStorage.getItem(QUEUE_KEY) || "[]").map((job) => ({ ...job, state: job.state === "refused" ? "refused" : "waiting" }));
+    } catch { return []; }
+  }
+  function changed() {
+    try {
+      if (queue.length) sessionStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+      else sessionStorage.removeItem(QUEUE_KEY);
+    } catch { /* Storage is full or blocked. The queue still works while the page is open. */ }
+    Store.onQueue();
+  }
+
+  const showAll = () => Store.set(queue.reduce(apply, sheet));
+
+  // One request at a time, so an older reply can never replace a newer one.
+  function inLine(work) {
+    const result = line.then(work);
+    line = result.catch(() => {});
+    return result;
+  }
+
+  async function sendQueue() {
+    if (working) return;
+    working = true;
+    clearTimeout(timer);
+    while (queue.length && queue[0].state !== "refused" && Store.signedIn()) {
+      const job = queue[0];
+      job.state = "saving";
+      changed();
+      try {
+        sheet = await inLine(() => send(job.action, job.body));
+      } catch (err) {
+        job.error = err.message;
+        if (err.code === "AUTH") job.state = "waiting"; // goes on after signing in
+        else if (err.again) {
+          job.state = "again";
+          timer = setTimeout(sendQueue, PAUSES[Math.min(job.tries, PAUSES.length - 1)] * 1000);
+          job.tries += 1;
+        } else job.state = "refused"; // the changes after it may need it, so they wait
+        break;
+      }
+      queue.shift();
+      showAll();
+    }
+    working = false;
+    changed();
+  }
+
+  function enqueue(action, body, name) {
+    queue.push({ id: newId(), action, body: structuredClone(body), name, state: "waiting", error: "", tries: 0 });
+    showAll();
+    changed();
+    sendQueue();
+  }
+
+  window.addEventListener("online", sendQueue);
+
+  // The same rules as remove_() in Code.gs, checked before the entry leaves the screen.
+  function checkRemove(type, id) {
+    const d = Store.data;
+    const uses = (field) => [...d.payments, ...d.chalans, ...d.bills, ...d.settlements, ...d.charges].some((r) => r[field] === id);
+    const bill = type === "bills" && d.bills.find((b) => b.id === id);
+    const problem =
+      d.settlements.some((s) => s.entries.includes(id)) ? "This deal is complete. Undo it first, then make the change."
+      : type === "companies" && d.investments.some((i) => i.companyId === id) ? "This company still has investments. Delete those first."
+      : type === "clients" && uses("clientId") ? "This client still has entries. Delete those first."
+      : bill && d.charges.some((c) => c.billId === id) ? "This bill still has extra charges. Delete those first, in Bills."
+      : bill && !isOpenBill(bill) && uses("billId") ? "This bill still has payments or chalans. Delete those first." : "";
+    if (problem) throw new Error(problem);
+  }
 
   /* ---------- Balances ---------- */
 
@@ -265,6 +363,7 @@
     },
     logout() {
       localStorage.removeItem(TOKEN_KEY);
+      sheet = EMPTY;
       Store.set(EMPTY);
     },
 
@@ -284,8 +383,30 @@
       Store.data = data;
       Store.clients = buildClients(data);
     },
-    load: async () => Store.set(await send("load", {})),
-    async save(records) {
+    async load() {
+      sheet = await inLine(() => send("load", {}));
+      showAll();
+      sendQueue();
+    },
+
+    // Changes not in the Google Sheet yet, oldest first. onQueue is called whenever this list changes.
+    queue: () => queue,
+    onQueue() {},
+    retry() {
+      if (queue.length && queue[0].state === "refused") queue[0].state = "waiting";
+      return sendQueue();
+    },
+    // Drops the change the sheet refused, then goes on with the rest.
+    discard() {
+      if (!queue.length || queue[0].state !== "refused") return;
+      queue.shift();
+      showAll();
+      changed();
+      sendQueue();
+    },
+
+    // Both return at once. "name" is shown in the saving list. They throw when the change is not possible.
+    save(records, name) {
       const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], companies = [], investments = [] } = records;
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
@@ -294,9 +415,12 @@
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");
       }
-      Store.set(await send("save", { records }));
+      enqueue("save", { records }, name);
     },
-    remove: async (type, id) => Store.set(await send("remove", { type, id })),
+    remove(type, id, name) {
+      checkRemove(type, id);
+      enqueue("remove", { type, id }, name);
+    },
 
     // The account a payment or chalan belongs to: a fixed bill's ID, or "" for the open advance.
     accountId(record) {
