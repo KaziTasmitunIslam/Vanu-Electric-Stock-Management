@@ -16,6 +16,33 @@
     return (n < 0 ? "−" : "") + window.VANU_CONFIG.CURRENCY + text;
   };
 
+  // 11050 becomes "Eleven Thousand Fifty Taka", counted in lakh and crore.
+  const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen",
+    "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+  const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const GROUPS = [[10000000, "Crore"], [100000, "Lakh"], [1000, "Thousand"], [100, "Hundred"]];
+  function spell(n) {
+    const parts = [];
+    GROUPS.forEach(([size, name]) => {
+      if (n >= size) parts.push(spell(Math.floor(n / size)), name);
+      n %= size;
+    });
+    parts.push(...(n < 20 ? [ONES[n]] : [TENS[Math.floor(n / 10)], ONES[n % 10]]));
+    return parts.filter(Boolean).join(" ");
+  }
+  function inWords(amount) {
+    const paisa = Math.round(amount * 100);
+    if (!(paisa > 0) || !Number.isSafeInteger(paisa)) return "";
+    const taka = Math.floor(paisa / 100);
+    return [taka ? `${spell(taka)} Taka` : "", paisa % 100 ? `${spell(paisa % 100)} Paisa` : ""].filter(Boolean).join(" and ");
+  }
+
+  // How a payment was made: ["Cash + City Bank", "A/C 12 · Cheque 34"]
+  const paidWith = (p) => [
+    p.bank ? `${p.cash ? "Cash + " : ""}${p.bankName || "Bank (name not set)"}` : "Cash",
+    [p.accountNo && `A/C ${p.accountNo}`, p.chequeNo && `Cheque ${p.chequeNo}`].filter(Boolean).join(" · ")
+  ];
+
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const date = (iso) => {
     const [y, m, d] = String(iso).split("-").map(Number);
@@ -121,5 +148,5 @@
     });
   }
 
-  window.UI = { askNew, $, $$, esc, num, money, date, today, readNumber, plural, quantity, itemQuantity, toast, ask };
+  window.UI = { inWords, paidWith, askNew, $, $$, esc, num, money, date, today, readNumber, plural, quantity, itemQuantity, toast, ask };
 })();

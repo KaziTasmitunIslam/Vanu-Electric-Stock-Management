@@ -8,6 +8,14 @@ window.VANU_DEMO = function () {
     ({ id, clientId, billId, chalanNo, date, note: "", items });
 
   return {
+    investments: [
+      { id: "demo-v1", year: "2027", company: "Sample Fan Industries", date: "2026-06-05", amount: 500000, cash: 100000, bank: 400000,
+        bankName: "Sonali Bank", accountNo: "000-000-0002", chequeNo: "", note: "First part for next season" },
+      { id: "demo-v2", year: "2027", company: "Sample Fan Industries", date: "2026-10-12", amount: 11050, cash: 11050, bank: 0,
+        bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-v3", year: "2026", company: "Sample Cable Works", date: "2025-11-20", amount: 275000, cash: 0, bank: 275000,
+        bankName: "Islami Bank Bangladesh", accountNo: "", chequeNo: "0000789", note: "" }
+    ],
     charges: [
       { id: "demo-e1", clientId: "demo-c3", billId: "demo-b3", name: "Delivery charge", amount: 1200, paid: "No" },
       { id: "demo-e2", clientId: "demo-c4", billId: "demo-b2", name: "Delivery charge", amount: 800, paid: "Yes" }

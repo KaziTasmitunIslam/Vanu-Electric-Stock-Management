@@ -2,12 +2,12 @@
 (function () {
   "use strict";
 
-  const { $, esc, num, money, date, today, plural, quantity, itemQuantity, toast } = window.UI;
+  const { $, esc, num, money, date, today, plural, quantity, itemQuantity, paidWith, toast } = window.UI;
   const Store = window.Store;
   const view = $("#view");
 
   const list = { kind: "advance", filter: "due", bills: "open" };
-  const search = { "due-delivery": "", bills: "", clients: "", catalog: "" };
+  const search = { "due-delivery": "", bills: "", investment: "", clients: "", catalog: "" };
   let state = "loading"; // loading, ready or failed
   let failure = "";
 
@@ -347,8 +347,7 @@
     if (!payments.length) return `${head}<p class="empty">No advance received yet.</p>`;
     const details = (p) => {
       if (p.carried) return "Moved from a completed deal";
-      const numbers = [p.accountNo && `A/C ${p.accountNo}`, p.chequeNo && `Cheque ${p.chequeNo}`].filter(Boolean).join(" · ");
-      const main = p.bank ? `${p.cash ? "Cash + " : ""}${p.bankName || "Bank (name not set)"}` : "Cash";
+      const [main, numbers] = paidWith(p);
       return `${esc(main)}${[numbers, p.note].filter(Boolean).map((t) => `<small>${esc(t)}</small>`).join("")}`;
     };
     const cell = (n) => `<td class="n">${n ? money(n) : "–"}</td>`;
@@ -499,7 +498,7 @@
       <button class="btn primary">Sign in</button>
     </form>`;
 
-  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", clients: "Clients", catalog: "Catalog" };
+  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", investment: "Investment", clients: "Clients", catalog: "Catalog" };
 
   const loadingView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1><p>Loading from Google Sheets…</p></div></div>
     <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
@@ -509,9 +508,10 @@
 
   /* ---------- Rendering ---------- */
 
-  const section = () => (location.hash.match(/^#\/(due-delivery|bills|clients|catalog)\b/) || [])[1] || "home";
+  const section = () => (location.hash.match(/^#\/(due-delivery|bills|investment|clients|catalog)\b/) || [])[1] || "home";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
+  const companyRoute = () => decodeURIComponent((location.hash.match(/^#\/investment\/([^/]+)/) || [])[1] || "");
   const billRoute = () => decodeURIComponent((location.hash.match(/^#\/bills\/([^/]+)/) || [])[1] || "");
 
   function render(go) {
@@ -521,7 +521,7 @@
     const invoice = Store.bill(billRoute());
     const notice = Store.demo
       ? "Demo mode with sample data. Nothing you enter is saved until you connect your Google Sheet (see README)."
-      : Store.outdated ? "Some new details, such as sets, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
+      : Store.outdated ? "Some new details, such as investments, cannot be saved yet. Update Code.gs in your Google Sheet (see README), then press Refresh." : "";
     $("#notice").textContent = notice;
     $("#notice").hidden = !notice;
     $("#bar-end").innerHTML = !signedIn ? "" : button("Refresh", "refresh", {}, "small") +
@@ -531,6 +531,7 @@
     else if (state === "loading") view.innerHTML = loadingView();
     else if (state === "failed") view.innerHTML = failedView();
     else if (section() === "home") view.innerHTML = window.Home.view();
+    else if (section() === "investment") view.innerHTML = window.Investment.view(companyRoute(), search.investment);
     else if (section() === "bills") view.innerHTML = invoice ? invoiceView(invoice) : billsView();
     else if (section() === "clients") view.innerHTML = clientsView();
     else if (section() === "catalog") view.innerHTML = catalogView();
@@ -593,19 +594,19 @@
     }
     const target = event.target.closest("[data-act]");
     if (!target) return;
-    const { act, client, bill, id, amount } = target.dataset;
+    const { act, client, bill, id, amount, company, year } = target.dataset;
     const clientId = client || routeId();
     if (act === "refresh") load();
     else if (act === "logout") { Store.logout(); state = "loading"; render(); }
     else if (act === "print") window.print();
     else if (act === "advance") window.Forms.advance({ clientId });
-    else window.Forms[act]({ clientId, billId: bill, id, amount });
+    else window.Forms[act]({ clientId, billId: bill, id, amount, company, year });
   });
 
   document.addEventListener("input", (event) => {
     if (event.target.id !== "search") return;
     search[section()] = event.target.value;
-    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, clients: clientRows, catalog: catalogRows }[section()]();
+    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, investment: () => window.Investment.rows(search.investment), clients: clientRows, catalog: catalogRows }[section()]();
   });
 
   document.addEventListener("submit", async (event) => {

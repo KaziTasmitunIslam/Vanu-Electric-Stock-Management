@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 9; // the website checks this to know what the script can store
+var VERSION = 10; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -77,6 +77,17 @@ var TABLES = {
       id: 'Settlement ID', date: 'Date', client: 'Client', billNo: 'Bill No', way: 'Settled By', amount: 'Amount',
       cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No',
       note: 'Note', clientId: 'Client ID', billId: 'Bill ID', entries: 'Entry IDs'
+    },
+    nums: ['amount', 'cash', 'bank'],
+    autoCreate: true
+  },
+  // Money invested in other companies. "For Year" is the year it is meant for, not the year it was paid.
+  investments: {
+    sheet: 'Investments',
+    cols: {
+      id: 'Investment ID', year: 'For Year', company: 'Company', date: 'Date', amount: 'Amount',
+      words: 'In Words', cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No',
+      chequeNo: 'Cheque No', note: 'Note'
     },
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true
@@ -301,7 +312,8 @@ function readAll_() {
     bills: grouped_('bills', ['clientId', 'billNo', 'date', 'note', 'kind', 'total']),
     chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note']),
     settlements: rows_('settlements'),
-    charges: rows_('charges')
+    charges: rows_('charges'),
+    investments: rows_('investments')
   };
 }
 
@@ -317,6 +329,8 @@ function save_(records) {
   var chalans = (records.chalans || []).map(cleanChalan_);
   var settlements = (records.settlements || []).map(cleanSettlement_);
   var charges = (records.charges || []).map(cleanCharge_); // allowed on a completed deal too
+
+  var investments = (records.investments || []).map(cleanInvestment_); // not linked to any client
 
   var closed = closed_(now);
   // The same settlement may be sent twice after a lost connection. Its own entries are then allowed.
@@ -361,6 +375,7 @@ function save_(records) {
   chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
   settlements.forEach(function (s) { put_('settlements', s.id, [merge_(s, names(s), s.billId ? {} : { billNo: s.billNo })]); });
   charges.forEach(function (c) { put_('charges', c.id, [merge_(c, names(c))]); });
+  investments.forEach(function (i) { put_('investments', i.id, [i]); });
   refreshTotals_();
 
   SpreadsheetApp.flush();
@@ -553,6 +568,19 @@ function cleanSettlement_(s) {
     bankName: bank ? text_(s.bankName, 'Bank name', true) : '',
     accountNo: bank ? text_(s.accountNo) : '', chequeNo: bank ? text_(s.chequeNo) : '',
     note: text_(s.note), entries: entries
+  };
+}
+
+function cleanInvestment_(i) {
+  var cash = number_(i.cash, 'Cash');
+  var bank = number_(i.bank, 'Bank amount');
+  if (cash + bank <= 0) throw fail_('Enter the amount.');
+  if (!/^\d{4}$/.test(String(i.year || ''))) throw fail_('Choose the year.');
+  return {
+    id: id_(i.id), year: String(i.year), company: text_(i.company, 'Company name', true), date: date_(i.date),
+    amount: round_(cash + bank), words: text_(i.words), cash: cash, bank: bank,
+    bankName: bank ? text_(i.bankName, 'Bank name', true) : '',
+    accountNo: bank ? text_(i.accountNo) : '', chequeNo: bank ? text_(i.chequeNo) : '', note: text_(i.note)
   };
 }
 

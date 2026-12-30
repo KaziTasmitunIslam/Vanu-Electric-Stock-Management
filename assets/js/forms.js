@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { $, $$, esc, num, money, date, today, quantity, itemQuantity, readNumber, toast, ask, askNew } = window.UI;
+  const { $, $$, esc, num, money, date, today, quantity, itemQuantity, inWords, readNumber, toast, ask, askNew } = window.UI;
   const Store = window.Store;
   const dialog = $("#form-dialog");
 
@@ -895,5 +895,70 @@
     });
   }
 
-  window.Forms = { advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
+  /* ---------- Investment ---------- */
+
+  function investment({ id, company = "", year = "" }) {
+    const old = id ? Store.data.investments.find((i) => i.id === id) : null;
+    const recordId = id || Store.newId();
+    const { nextYear, linkTo, show } = window.Investment;
+    const forYear = old ? old.year : year || nextYear();
+    // From two years ago to five years ahead, and any year already used.
+    const near = Array.from({ length: 8 }, (_, i) => String(Number(today().slice(0, 4)) - 2 + i));
+    const choices = [...new Set([...near, forYear, ...Store.data.investments.map((i) => i.year)])].sort();
+    const names = new Map(Store.data.investments.map((i) => [Store.key(i.company), i.company]));
+    const both = (f) => f.byCash.checked && f.byBank.checked;
+
+    open({
+      title: old ? "Edit investment" : company ? `Add investment in ${company}` : "New investment",
+      submit: "Save investment",
+      body: `
+        ${field("company", "Company name", old ? old.company : company, { list: "company-list", required: true, wide: true })}
+        <label class="field"><span>Investment for year</span><select name="year">
+          ${choices.map((y) => `<option ${y === forYear ? "selected" : ""}>${esc(y)}</option>`).join("")}</select></label>
+        ${field("date", "Date", old ? old.date : today(), { type: "date", required: true })}
+        ${field("total", "Amount", old ? old.amount : "", { number: true, required: true, wide: true, hint: "The amount in words shows here" })}
+        ${paidBy(old || undefined)}
+        ${field("note", "Note", old ? old.note : "", { wide: true })}
+        <datalist id="company-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
+      onRemove: old && { type: "investments", id },
+      removeText: old && `Delete the ${money(old.amount)} investment in ${old.company} on ${date(old.date)}?`,
+      live(form) {
+        const f = form.elements;
+        const total = readNumber(f.total.value);
+        $("small", f.total.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : "The amount in words shows here");
+        const paid = livePaid(form);
+        // The separate amounts are only needed when cash and bank are used together.
+        $("[data-cash]", form).hidden = !both(f);
+        f.bank.parentElement.hidden = !both(f);
+        if (!both(f)) return "";
+        const left = Store.round((total || 0) - paid);
+        return `<dl><div><dt>Cash and bank together</dt><dd class="${left ? "bad" : ""}">${money(paid)}</dd></div>
+          ${left ? `<div><dt>${left > 0 ? "Still to enter" : "Too much"}</dt><dd class="bad">${money(Math.abs(left))}</dd></div>` : ""}</dl>`;
+      },
+      save(form) {
+        const f = form.elements;
+        const name = text(form, "company", "Company name");
+        const day = text(form, "date", "Date");
+        const total = amount(f.total, "Amount");
+        if (total <= 0) throw new Problem("Enter the amount.", f.total);
+        if (!both(f)) [f.cash, f.bank].forEach((input) => { input.value = total; });
+        const paid = readPayment(form);
+        if (Store.round(paid.cash + paid.bank) !== total) {
+          throw new Problem(`Cash and bank together must be ${money(total)}.`, f.cash);
+        }
+        show(f.year.value);
+        return {
+          settled: true,
+          records: { investments: [{
+            // A company typed with other capitals stays the same company.
+            id: recordId, year: f.year.value, company: (!old && names.get(Store.key(name))) || name, date: day,
+            amount: total, words: inWords(total), ...paid, note: text(form, "note")
+          }] },
+          message: "Investment saved", go: linkTo(name)
+        };
+      }
+    });
+  }
+
+  window.Forms = { investment, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
 })();
