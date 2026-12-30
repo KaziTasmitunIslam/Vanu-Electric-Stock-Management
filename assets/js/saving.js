@@ -20,7 +20,7 @@
     chalans: (r) => `Chalan ${r.chalanNo}`,
     charges: (r) => `${r.name}, ${money(r.amount)}`,
     investments: (r) => `Investment of ${money(r.amount)}, ${date(r.date)}`,
-    companies: (r) => `${r.name}, ${r.year}`,
+    companies: (r) => [r.name, r.year, r.contract].filter(Boolean).join(", "),
     clients: (r) => `Client ${r.name}`,
     catalog: (r) => `Product ${Store.label(r)}`
   };
@@ -31,7 +31,7 @@
     const record = records[type][0];
     const owner = record.clientId ? find([...(records.clients || []), ...Store.data.clients], record.clientId)
       : record.companyId ? find(Store.data.companies, record.companyId) : null;
-    return [NAMES[type](record), owner && owner.name].filter(Boolean).join(" · ");
+    return [NAMES[type](record), owner && owner.name, owner && owner.contract].filter(Boolean).join(" · ");
   }
   const describeRemoval = (type, id) => `${type === "settlements" ? "Undo" : "Delete"}: ${describe({ [type]: [find(Store.data[type], id)] })}`;
 

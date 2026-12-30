@@ -10,7 +10,8 @@
   const nextYear = () => String(Number(today().slice(0, 4)) + 1);
   const linkTo = (id) => `#/investment/${encodeURIComponent(id)}`;
 
-  // Every company with its investments, the newest first.
+  // Every entry with its investments, the newest first. One entry is a company in one year, or one of
+  // its contracts in that year.
   const companies = () => Store.data.companies.map((c) => {
     const payments = Store.data.investments.filter((i) => i.companyId === c.id).sort((a, b) => b.date.localeCompare(a.date));
     return {
@@ -19,6 +20,8 @@
     };
   });
   const company = (id) => companies().find((c) => c.id === id);
+  const same = (a, b) => Store.key(a.name) === Store.key(b.name);
+  const contractName = (c) => (c.contract ? `Contract ${c.contract}` : "No contract");
   const details = (c) => [c.owner, c.phone, c.address].filter(Boolean);
 
   const years = () => [...new Set(Store.data.companies.map((c) => c.year))].sort().reverse();
@@ -37,8 +40,13 @@
 
   function rows(search) {
     const words = Store.key(search);
-    const found = inYear().filter((c) => !words || [c.name, ...details(c), c.note].some((v) => Store.key(v).includes(words)))
-      .sort((a, b) => b.year.localeCompare(a.year) || b.amount - a.amount || a.name.localeCompare(b.name));
+    const list = inYear();
+    // The contracts of one company stay together, the company with the most invested first.
+    const whole = (c) => Store.sum(list.filter((o) => o.year === c.year && same(o, c)), (o) => o.amount);
+    const found = list.filter((c) => !words || [c.name, ...details(c), c.contract, c.note].some((v) => Store.key(v).includes(words)))
+      .map((c) => ({ ...c, whole: whole(c) }))
+      .sort((a, b) => b.year.localeCompare(a.year) || b.whole - a.whole || Store.key(a.name).localeCompare(Store.key(b.name))
+        || a.contract.localeCompare(b.contract, undefined, { numeric: true }));
     if (!found.length) {
       return `<p class="empty">${Store.data.companies.length ? "No company matches your search in this list."
         : "No companies yet. Press New company, then add the investments inside it."}</p>`;
@@ -49,7 +57,7 @@
       <tbody>${found.map((c) => {
         const about = [year() === ALL ? `For ${c.year}` : "", ...details(c)].filter(Boolean).join(" · ");
         return `<tr>
-          <td class="who"><a href="${linkTo(c.id)}">${esc(c.name)}</a>${about ? `<small>${esc(about)}</small>` : ""}</td>
+          <td class="who"><a href="${linkTo(c.id)}">${esc(c.name)}</a>${c.contract ? `<small class="contract">${esc(contractName(c))}</small>` : ""}${about ? `<small>${esc(about)}</small>` : ""}</td>
           <td class="last" data-label="Last payment">${c.payments.length ? date(c.payments[0].date) : "–"}</td>
           <td class="n" data-label="Payments">${num(c.payments.length)}</td>
           <td class="n key">${money(c.amount)}<small>${inWords(c.amount)}</small></td>
@@ -78,21 +86,27 @@
         `<div><dt>Companies</dt><dd>${num(new Set(list.map((c) => Store.key(c.name))).size)}</dd></div>`)}
       <section class="panel">
         <div class="toolbar"><h2>Companies</h2>
-          <input type="search" id="search" aria-label="Search company" placeholder="Search company" value="${esc(search)}"></div>
+          <input type="search" id="search" aria-label="Search company" placeholder="Search company or contract" value="${esc(search)}"></div>
         <div id="rows">${rows(search)}</div>
       </section>`;
   }
 
   function companyView(c) {
-    const others = companies().filter((o) => o.id !== c.id && Store.key(o.name) === Store.key(c.name))
-      .sort((a, b) => b.year.localeCompare(a.year));
+    const others = companies().filter((o) => o.id !== c.id && same(o, c))
+      .sort((a, b) => b.year.localeCompare(a.year) || a.contract.localeCompare(b.contract, undefined, { numeric: true }));
+    const siblings = others.filter((o) => o.year === c.year);
+    const elsewhere = others.filter((o) => o.year !== c.year);
+    const links = (list, label) => list.map((o) => `<a href="${linkTo(o.id)}">${esc(label(o))}</a>`).join(", ");
+    const place = [c.year, c.contract && `contract ${c.contract}`].filter(Boolean).join(", ");
     return `<a class="back" href="#/investment">All companies</a>
       <div class="title-row"><div><h1>${esc(c.name)}</h1>
-        <p>${esc([`Investment for ${c.year}`, ...details(c)].join(" · "))}</p>
-        ${c.note ? `<p class="company-note"><b>Note for ${esc(c.year)}:</b> ${esc(c.note)}</p>` : ""}
-        ${others.length ? `<p>Other years: ${others.map((o) => `<a href="${linkTo(o.id)}">${esc(o.year)}</a>`).join(", ")}</p>` : ""}</div>
-        <div class="actions">${button("Edit company", "company", { id: c.id })}${button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
-      ${figures(`Invested for ${esc(c.year)}`, c.amount, c.cash, c.bank)}
+        <p>${esc([`Investment for ${c.year}`, ...(c.contract || siblings.length ? [contractName(c)] : []), ...details(c)].join(" · "))}</p>
+        ${c.note ? `<p class="company-note"><b>Note for ${esc(place)}:</b> ${esc(c.note)}</p>` : ""}
+        ${siblings.length ? `<p>Other contracts for ${esc(c.year)}: ${links(siblings, (o) => o.contract || "No contract")}</p>` : ""}
+        ${elsewhere.length ? `<p>Other years: ${links(elsewhere, (o) => [o.year, o.contract && `(${o.contract})`].filter(Boolean).join(" "))}</p>` : ""}</div>
+        <div class="actions">${button("Edit company", "company", { id: c.id })}${button("Add contract", "company", { company: c.id, year: c.year })}${button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
+      ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, siblings.length
+        ? `<div><dt>All contracts for ${esc(c.year)}</dt><dd>${money(Store.sum([c, ...siblings], (o) => o.amount))}</dd></div>` : "")}
       <section class="panel"><div class="toolbar"><h2>Investments</h2></div>
       ${!c.payments.length ? `<p class="empty">No investment yet. Press Add investment to enter the first one.</p>` : `<table class="clients invested">
         <thead><tr><th>Date</th><th>Paid by</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>

@@ -84,7 +84,7 @@ to the sales amount.
 A completed deal moves to **Completed deals** at the bottom of the client's page and can no longer be changed. Press
 **Undo** there to open it again. The **Settlements** tab in the sheet keeps one row for each completed deal.
 
-**Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. The amount is also written in words. It is
+**Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. If a company has several contracts in one year, fill in **Contract**, or press **Add contract** on its page. Each contract then has its own note and investments. The amount is also written in words. It is
 separate from sales and advances, and is saved in the **Investment Companies** and **Investments** tabs.
 
 **Clients** keeps each company with an optional contact name, number and address. **Catalog** keeps each product

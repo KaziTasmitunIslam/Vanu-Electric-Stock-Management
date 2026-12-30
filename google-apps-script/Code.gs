@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 12; // the website checks this to know what the script can store
+var VERSION = 13; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -81,13 +81,14 @@ var TABLES = {
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true
   },
-  // A company you invest in, for one year. The same company in another year is another row.
+  // A company you invest in, for one year and one contract. Another year or contract is another row.
+  // Contract is empty when there is one agreement for the whole year.
   companies: {
     sheet: 'Investment Companies',
-    cols: { id: 'Company ID', year: 'For Year', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address', note: 'Note' },
+    cols: { id: 'Company ID', year: 'For Year', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address', note: 'Note', contract: 'Contract' },
     nums: [],
     autoCreate: true,
-    added: { note: '' }
+    added: { note: '', contract: '' }
   },
   // Money invested in those companies. "For Year" is the year it is meant for, not the year it was paid.
   investments: {
@@ -95,11 +96,11 @@ var TABLES = {
     cols: {
       id: 'Investment ID', year: 'For Year', company: 'Company', date: 'Date', amount: 'Amount',
       words: 'In Words', cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No',
-      chequeNo: 'Cheque No', note: 'Note', companyId: 'Company ID'
+      chequeNo: 'Cheque No', note: 'Note', companyId: 'Company ID', contract: 'Contract'
     },
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true,
-    added: { companyId: '' }
+    added: { companyId: '', contract: '' }
   }
 };
 
@@ -413,10 +414,11 @@ function save_(records) {
     put_('companies', c.id, [c]);
     relabel_('investments', 'companyId', c.id, 'company', c.name);
     relabel_('investments', 'companyId', c.id, 'year', c.year);
+    relabel_('investments', 'companyId', c.id, 'contract', c.contract);
   });
   investments.forEach(function (i) {
     var company = companyById[i.companyId];
-    put_('investments', i.id, [merge_(i, { company: company.name, year: company.year })]);
+    put_('investments', i.id, [merge_(i, { company: company.name, year: company.year, contract: company.contract })]);
   });
   refreshTotals_();
 
@@ -620,7 +622,7 @@ function cleanCompany_(c) {
   if (!/^\d{4}$/.test(String(c.year || ''))) throw fail_('Choose the year.');
   return {
     id: id_(c.id), year: String(c.year), name: text_(c.name, 'Company name', true), owner: text_(c.owner),
-    phone: text_(c.phone), address: text_(c.address), note: text_(c.note)
+    phone: text_(c.phone), address: text_(c.address), note: text_(c.note), contract: text_(c.contract)
   };
 }
 

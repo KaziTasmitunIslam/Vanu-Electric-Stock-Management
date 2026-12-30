@@ -871,10 +871,12 @@
 
   /* ---------- Investment ---------- */
 
-  function company({ id, year = "" }) {
+  // With "company", the ID of an entry, this adds another contract to it for the same year.
+  function company({ id, year = "", company: from }) {
     const all = Store.data.companies;
     const old = id ? all.find((c) => c.id === id) : null;
-    const value = old || { name: "", owner: "", phone: "", address: "", note: "" };
+    const base = from ? all.find((c) => c.id === from) : null;
+    const value = old || { name: "", owner: "", phone: "", address: "", ...base, note: "", contract: "" };
     const recordId = id || Store.newId();
     const { nextYear, linkTo, show } = window.Investment;
     const forYear = old ? old.year : year || nextYear();
@@ -885,20 +887,22 @@
     const used = old && Store.data.investments.some((i) => i.companyId === id);
 
     open({
-      title: old ? "Edit company" : "New company",
+      title: old ? "Edit company" : base ? `Add contract with ${base.name}` : "New company",
       submit: "Save company",
       body: `
         ${field("name", "Company name", value.name, { list: "company-list", required: true, wide: true })}
         <label class="field wide"><span>Investment for year</span><select name="year">
           ${choices.map((y) => `<option ${y === forYear ? "selected" : ""}>${esc(y)}</option>`).join("")}</select></label>
+        ${field("contract", "Contract", value.contract, { wide: true, required: Boolean(base),
+          hint: base ? "A name or number for this contract" : "Leave empty if one agreement covers the whole year" })}
         ${field("owner", "Owner name", value.owner)}
         ${field("phone", "Number", value.phone)}
         ${field("address", "Address", value.address, { wide: true })}
-        ${field("note", "Note", value.note, { wide: true, hint: "Only for this year" })}
-        ${used ? `<p class="hint wide">To delete this company, delete its investments first.</p>` : ""}
+        ${field("note", "Note", value.note, { wide: true, hint: "Only for this year and contract" })}
+        ${used ? `<p class="hint wide">To delete this ${old.contract ? "contract" : "company"}, delete its investments first.</p>` : ""}
         <datalist id="company-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
       onRemove: old && !used && { type: "companies", id, go: "#/investment" },
-      removeText: old && `Delete ${old.name} for ${old.year}?`,
+      removeText: old && `Delete ${old.name}${old.contract ? `, contract ${old.contract},` : ""} for ${old.year}?`,
       setup(form) {
         // A company used in another year brings its details along.
         form.elements.name.addEventListener("change", () => {
@@ -909,17 +913,22 @@
       save(form) {
         const name = text(form, "name", "Company name");
         const chosen = form.elements.year.value;
-        if (all.some((c) => c.id !== recordId && c.year === chosen && Store.key(c.name) === Store.key(name))) {
-          throw new Problem(`${name} is already there for ${chosen}. Open it to add an investment.`, form.elements.name);
-        }
+        const contract = text(form, "contract", base ? "Contract" : "");
+        const about = { name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address") };
+        // The other contracts of this company in the same year keep the same name and details.
+        const others = !old ? [] : all.filter((c) => c.id !== id && c.year === old.year && Store.key(c.name) === Store.key(old.name));
+        const saved = [{ id: recordId, year: chosen, ...about, contract, note: text(form, "note") }, ...others.map((c) => ({ ...c, ...about }))];
+        const slot = (c) => [c.year, Store.key(c.name), Store.key(c.contract)].join("|");
+        const taken = new Set(all.filter((c) => !saved.some((s) => s.id === c.id)).map(slot));
+        saved.forEach((c) => {
+          if (taken.has(slot(c))) {
+            throw new Problem(c.contract ? `Contract ${c.contract} with ${name} is already there for ${c.year}.`
+              : `${name} is already there for ${c.year}. Open it to add an investment, or enter a contract here.`, form.elements.contract);
+          }
+          taken.add(slot(c));
+        });
         show(chosen);
-        return {
-          settled: true,
-          records: { companies: [{
-            id: recordId, year: chosen, name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address"),
-            note: text(form, "note")
-          }] }, go: linkTo(recordId)
-        };
+        return { settled: true, records: { companies: saved }, go: linkTo(recordId) };
       }
     });
   }
@@ -933,7 +942,7 @@
 
     open({
       title: old ? "Edit investment" : `Add investment in ${owner.name}`,
-      subtitle: `For ${owner.year}`,
+      subtitle: `For ${owner.year}${owner.contract ? `, contract ${owner.contract}` : ""}`,
       submit: "Save investment",
       body: `
         ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}

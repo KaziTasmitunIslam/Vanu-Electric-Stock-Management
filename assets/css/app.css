@@ -141,6 +141,7 @@ th:last-child, td:last-child { padding-right: 20px; }
 /* Investment */
 .company-note, .invested .who small { overflow-wrap: anywhere; }
 .title-row .company-note { color: var(--ink); }
+.who .contract { color: var(--ink); }
 
 /* Account */
 .account-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 24px; padding: 18px 20px 0; }
