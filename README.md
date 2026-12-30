@@ -57,7 +57,7 @@ password and no client data in it. Never write the password in any of these file
 | A client pays what was left on a bill | **Bills**, then **Receive payment** |
 | A bill has a delivery charge or other extra cost | **Bills**, open the bill, then **Add charge**. Tick it when the client has paid it |
 | A client needs an invoice | **Bills**, open the bill, then **Print invoice**. Choose "Save as PDF" to send it |
-| You invest in a company | **Investment**, then **New investment**. Choose the year it is for, which can be later than the date you paid |
+| You invest in a company | **Investment**, then **New company** with the year it is for. Inside the company, press **Add investment** for each payment |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
@@ -84,8 +84,8 @@ to the sales amount.
 A completed deal moves to **Completed deals** at the bottom of the client's page and can no longer be changed. Press
 **Undo** there to open it again. The **Settlements** tab in the sheet keeps one row for each completed deal.
 
-**Investment** groups the payments by the year they are for, then by company. The amount is also written in words. It is
-separate from sales and advances, and is saved in the **Investments** tab.
+**Investment** lists the companies by the year the money is for. For another year, add the company again with that year. The amount is also written in words. It is
+separate from sales and advances, and is saved in the **Investment Companies** and **Investments** tabs.
 
 **Clients** keeps each company with an optional contact name, number and address. **Catalog** keeps each product
 with its size. The forms suggest what is saved there. If you type something new, the website asks whether to save it.

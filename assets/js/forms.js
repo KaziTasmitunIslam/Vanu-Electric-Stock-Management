@@ -897,31 +897,76 @@
 
   /* ---------- Investment ---------- */
 
-  function investment({ id, company = "", year = "" }) {
-    const old = id ? Store.data.investments.find((i) => i.id === id) : null;
+  function company({ id, year = "" }) {
+    const all = Store.data.companies;
+    const old = id ? all.find((c) => c.id === id) : null;
+    const value = old || { name: "", owner: "", phone: "", address: "" };
     const recordId = id || Store.newId();
     const { nextYear, linkTo, show } = window.Investment;
     const forYear = old ? old.year : year || nextYear();
     // From two years ago to five years ahead, and any year already used.
     const near = Array.from({ length: 8 }, (_, i) => String(Number(today().slice(0, 4)) - 2 + i));
-    const choices = [...new Set([...near, forYear, ...Store.data.investments.map((i) => i.year)])].sort();
-    const names = new Map(Store.data.investments.map((i) => [Store.key(i.company), i.company]));
+    const choices = [...new Set([...near, forYear, ...all.map((c) => c.year)])].sort();
+    const names = new Map(all.map((c) => [Store.key(c.name), c.name]));
+    const used = old && Store.data.investments.some((i) => i.companyId === id);
+
+    open({
+      title: old ? "Edit company" : "New company",
+      submit: "Save company",
+      body: `
+        ${field("name", "Company name", value.name, { list: "company-list", required: true, wide: true })}
+        <label class="field wide"><span>Investment for year</span><select name="year">
+          ${choices.map((y) => `<option ${y === forYear ? "selected" : ""}>${esc(y)}</option>`).join("")}</select></label>
+        ${field("owner", "Owner name", value.owner)}
+        ${field("phone", "Number", value.phone)}
+        ${field("address", "Address", value.address, { wide: true })}
+        ${used ? `<p class="hint wide">To delete this company, delete its investments first.</p>` : ""}
+        <datalist id="company-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
+      onRemove: old && !used && { type: "companies", id, go: "#/investment" },
+      removeText: old && `Delete ${old.name} for ${old.year}?`,
+      setup(form) {
+        // A company used in another year brings its details along.
+        form.elements.name.addEventListener("change", () => {
+          const known = !old && all.filter((c) => Store.key(c.name) === Store.key(form.elements.name.value)).pop();
+          if (known) ["owner", "phone", "address"].forEach((k) => { form.elements[k].value = form.elements[k].value || known[k]; });
+        });
+      },
+      save(form) {
+        const name = text(form, "name", "Company name");
+        const chosen = form.elements.year.value;
+        if (all.some((c) => c.id !== recordId && c.year === chosen && Store.key(c.name) === Store.key(name))) {
+          throw new Problem(`${name} is already there for ${chosen}. Open it to add an investment.`, form.elements.name);
+        }
+        show(chosen);
+        return {
+          settled: true,
+          records: { companies: [{
+            id: recordId, year: chosen, name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address")
+          }] },
+          message: "Company saved", go: linkTo(recordId)
+        };
+      }
+    });
+  }
+
+  function investment({ id, company: companyId }) {
+    const old = id ? Store.data.investments.find((i) => i.id === id) : null;
+    const recordId = id || Store.newId();
+    const { linkTo } = window.Investment;
+    const owner = window.Investment.company(companyId);
     const both = (f) => f.byCash.checked && f.byBank.checked;
 
     open({
-      title: old ? "Edit investment" : company ? `Add investment in ${company}` : "New investment",
+      title: old ? "Edit investment" : `Add investment in ${owner.name}`,
+      subtitle: `For ${owner.year}`,
       submit: "Save investment",
       body: `
-        ${field("company", "Company name", old ? old.company : company, { list: "company-list", required: true, wide: true })}
-        <label class="field"><span>Investment for year</span><select name="year">
-          ${choices.map((y) => `<option ${y === forYear ? "selected" : ""}>${esc(y)}</option>`).join("")}</select></label>
-        ${field("date", "Date", old ? old.date : today(), { type: "date", required: true })}
+        ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
         ${field("total", "Amount", old ? old.amount : "", { number: true, required: true, wide: true, hint: "The amount in words shows here" })}
         ${paidBy(old || undefined)}
-        ${field("note", "Note", old ? old.note : "", { wide: true })}
-        <datalist id="company-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
+        ${field("note", "Note", old ? old.note : "", { wide: true })}`,
       onRemove: old && { type: "investments", id },
-      removeText: old && `Delete the ${money(old.amount)} investment in ${old.company} on ${date(old.date)}?`,
+      removeText: old && `Delete the ${money(old.amount)} investment in ${owner.name} on ${date(old.date)}?`,
       live(form) {
         const f = form.elements;
         const total = readNumber(f.total.value);
@@ -937,7 +982,6 @@
       },
       save(form) {
         const f = form.elements;
-        const name = text(form, "company", "Company name");
         const day = text(form, "date", "Date");
         const total = amount(f.total, "Amount");
         if (total <= 0) throw new Problem("Enter the amount.", f.total);
@@ -946,19 +990,17 @@
         if (Store.round(paid.cash + paid.bank) !== total) {
           throw new Problem(`Cash and bank together must be ${money(total)}.`, f.cash);
         }
-        show(f.year.value);
         return {
           settled: true,
           records: { investments: [{
-            // A company typed with other capitals stays the same company.
-            id: recordId, year: f.year.value, company: (!old && names.get(Store.key(name))) || name, date: day,
+            id: recordId, companyId, date: day,
             amount: total, words: inWords(total), ...paid, note: text(form, "note")
           }] },
-          message: "Investment saved", go: linkTo(name)
+          message: "Investment saved", go: linkTo(companyId)
         };
       }
     });
   }
 
-  window.Forms = { investment, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
+  window.Forms = { company, investment, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
 })();

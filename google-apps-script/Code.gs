@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 10; // the website checks this to know what the script can store
+var VERSION = 11; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 8;
 
@@ -81,16 +81,24 @@ var TABLES = {
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true
   },
-  // Money invested in other companies. "For Year" is the year it is meant for, not the year it was paid.
+  // A company you invest in, for one year. The same company in another year is another row.
+  companies: {
+    sheet: 'Investment Companies',
+    cols: { id: 'Company ID', year: 'For Year', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address' },
+    nums: [],
+    autoCreate: true
+  },
+  // Money invested in those companies. "For Year" is the year it is meant for, not the year it was paid.
   investments: {
     sheet: 'Investments',
     cols: {
       id: 'Investment ID', year: 'For Year', company: 'Company', date: 'Date', amount: 'Amount',
       words: 'In Words', cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No',
-      chequeNo: 'Cheque No', note: 'Note'
+      chequeNo: 'Cheque No', note: 'Note', companyId: 'Company ID'
     },
     nums: ['amount', 'cash', 'bank'],
-    autoCreate: true
+    autoCreate: true,
+    added: { companyId: '' }
   }
 };
 
@@ -298,7 +306,25 @@ function grouped_(key, fields) {
   return list;
 }
 
+/** Investments saved before companies had their own tab get a company from their name and year. */
+function adoptInvestments_() {
+  var loose = rows_('investments').filter(function (i) { return !i.companyId && i.company; });
+  if (!loose.length) return;
+  function same(i) { return i.year + '|' + String(i.company || i.name).trim().toLowerCase(); }
+  var known = {};
+  rows_('companies').forEach(function (c) { known[same(c)] = c.id; });
+  loose.forEach(function (i) {
+    var k = same(i);
+    if (!known[k]) {
+      known[k] = Utilities.getUuid();
+      put_('companies', known[k], [{ id: known[k], year: i.year, name: i.company }]);
+    }
+    put_('investments', i.id, [merge_(i, { companyId: known[k] })]);
+  });
+}
+
 function readAll_() {
+  adoptInvestments_();
   return {
     version: VERSION,
     clients: rows_('clients'),
@@ -313,6 +339,7 @@ function readAll_() {
     chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note']),
     settlements: rows_('settlements'),
     charges: rows_('charges'),
+    companies: rows_('companies'),
     investments: rows_('investments')
   };
 }
@@ -330,7 +357,13 @@ function save_(records) {
   var settlements = (records.settlements || []).map(cleanSettlement_);
   var charges = (records.charges || []).map(cleanCharge_); // allowed on a completed deal too
 
-  var investments = (records.investments || []).map(cleanInvestment_); // not linked to any client
+  // Investments belong to a company, not to a client.
+  var companies = (records.companies || []).map(cleanCompany_);
+  var investments = (records.investments || []).map(cleanInvestment_);
+  var companyById = index_(now.companies.concat(companies));
+  investments.forEach(function (i) {
+    if (!companyById[i.companyId]) throw fail_('That company no longer exists. Refresh the page.');
+  });
 
   var closed = closed_(now);
   // The same settlement may be sent twice after a lost connection. Its own entries are then allowed.
@@ -375,7 +408,15 @@ function save_(records) {
   chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
   settlements.forEach(function (s) { put_('settlements', s.id, [merge_(s, names(s), s.billId ? {} : { billNo: s.billNo })]); });
   charges.forEach(function (c) { put_('charges', c.id, [merge_(c, names(c))]); });
-  investments.forEach(function (i) { put_('investments', i.id, [i]); });
+  companies.forEach(function (c) {
+    put_('companies', c.id, [c]);
+    relabel_('investments', 'companyId', c.id, 'company', c.name);
+    relabel_('investments', 'companyId', c.id, 'year', c.year);
+  });
+  investments.forEach(function (i) {
+    var company = companyById[i.companyId];
+    put_('investments', i.id, [merge_(i, { company: company.name, year: company.year })]);
+  });
   refreshTotals_();
 
   SpreadsheetApp.flush();
@@ -422,6 +463,9 @@ function remove_(type, id) {
   if (closed_(now)[id]) throw fail_(CLOSED);
   function uses(field) {
     return now.payments.concat(now.chalans, now.bills, now.settlements, now.charges).some(function (r) { return r[field] === id; });
+  }
+  if (type === 'companies' && now.investments.some(function (i) { return i.companyId === id; })) {
+    throw fail_('This company still has investments. Delete those first.');
   }
   if (type === 'clients' && uses('clientId')) throw fail_('This client still has entries. Delete those first.');
   if (type === 'bills' && now.charges.some(function (c) { return c.billId === id; })) {
@@ -571,13 +615,20 @@ function cleanSettlement_(s) {
   };
 }
 
+function cleanCompany_(c) {
+  if (!/^\d{4}$/.test(String(c.year || ''))) throw fail_('Choose the year.');
+  return {
+    id: id_(c.id), year: String(c.year), name: text_(c.name, 'Company name', true), owner: text_(c.owner),
+    phone: text_(c.phone), address: text_(c.address)
+  };
+}
+
 function cleanInvestment_(i) {
   var cash = number_(i.cash, 'Cash');
   var bank = number_(i.bank, 'Bank amount');
   if (cash + bank <= 0) throw fail_('Enter the amount.');
-  if (!/^\d{4}$/.test(String(i.year || ''))) throw fail_('Choose the year.');
   return {
-    id: id_(i.id), year: String(i.year), company: text_(i.company, 'Company name', true), date: date_(i.date),
+    id: id_(i.id), companyId: id_(i.companyId), date: date_(i.date),
     amount: round_(cash + bank), words: text_(i.words), cash: cash, bank: bank,
     bankName: bank ? text_(i.bankName, 'Bank name', true) : '',
     accountNo: bank ? text_(i.accountNo) : '', chequeNo: bank ? text_(i.chequeNo) : '', note: text_(i.note)

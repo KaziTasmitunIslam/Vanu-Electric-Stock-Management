@@ -4,7 +4,7 @@
 
   const API_URL = (window.VANU_CONFIG.API_URL || "").trim();
   const TOKEN_KEY = "vanu-electric-token";
-  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [], charges: [], investments: [] };
+  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [], charges: [], companies: [], investments: [] };
 
   const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const sum = (list, pick) => round(list.reduce((total, x) => total + pick(x), 0));
@@ -272,7 +272,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 10);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 11);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -280,16 +280,16 @@
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
       const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
       const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
-      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], investments: data.investments || [] };
+      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], companies: data.companies || [], investments: data.investments || [] };
       Store.data = data;
       Store.clients = buildClients(data);
     },
     load: async () => Store.set(await send("load", {})),
     async save(records) {
-      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], investments = [] } = records;
+      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], companies = [], investments = [] } = records;
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
-      const needs = investments.length ? 10 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");
