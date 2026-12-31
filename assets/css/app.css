@@ -76,6 +76,14 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px 32px 64px; }
 .figures { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; margin-bottom: 20px; }
 .figures.three, .figures.returns { grid-template-columns: 1.3fr 1fr 1fr; }
 .figures > div { padding: 16px 20px; }
+@media (min-width: 961px) {
+  .figures:has(> .lead + div + div:last-child) { grid-template-columns: 1.3fr 1fr 1fr; }
+  .figures:has(> :nth-child(5)) { grid-template-columns: 1.3fr repeat(4, 1fr); }
+}
+@media (min-width: 641px) and (max-width: 960px) {
+  .figures:has(> .lead + div + div:last-child) { grid-template-columns: 1fr 1fr; }
+  .figures:has(> :nth-child(5)) { grid-template-columns: repeat(4, 1fr); }
+}
 .figures > div + div { border-left: 1px solid var(--line); }
 dt { color: var(--muted); font-size: 15px; }
 .figures dd { font-size: 22px; font-weight: 500; line-height: 1.35; }
@@ -140,6 +148,11 @@ th:last-child, td:last-child { padding-right: 20px; }
 
 /* Investment */
 .company-note, .invested .who small { overflow-wrap: anywhere; }
+.given ul { max-width: 420px; margin: 0; padding: 0; list-style: none; }
+.given li { display: flex; justify-content: space-between; gap: 16px; }
+.given li + li { margin-top: 4px; }
+.given li span + span { text-align: right; white-space: nowrap; }
+.unset { color: var(--muted); font-weight: 400; }
 .title-row .company-note { color: var(--ink); }
 .who .contract { color: var(--ink); }
 

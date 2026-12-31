@@ -58,6 +58,7 @@ password and no client data in it. Never write the password in any of these file
 | A bill has a delivery charge or other extra cost | **Bills**, open the bill, then **Add charge**. Tick it when the client has paid it |
 | A client needs an invoice | **Bills**, open the bill, then **Print invoice**. Choose "Save as PDF" to send it |
 | You invest in a company | **Investment**, then **New company** with the year it is for. Inside the company, press **Add investment** for each payment |
+| You give a company products instead of money | **Investment**, open the company, then **Add products**. Enter the bill no and products. The amount is optional. With an amount, it counts as invested |
 | A company gives money back | **Investment**, open the company, then **Add money back**. Choose **Money returned** or **Cashback**. This also works on a closed contract |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
@@ -89,7 +90,7 @@ A completed deal moves to **Completed deals** at the bottom of the client's page
 **Undo** there to open it again. The **Settlements** tab in the sheet keeps one row for each completed deal.
 
 **Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. If a company has several contracts in one year, fill in **Contract**, or press **Add contract** on its page. Each contract then has its own note and investments. A new contract can start while another is still running. Press **Mark as closed** when one is complete. It moves from **Running** to **Closed** and cannot be changed until you press **Open again**. The amount is also written in words. It is
-separate from sales and advances, and is saved in the **Investment Companies** and **Investments** tabs.
+separate from sales and advances, and is saved in the **Investment Companies**, **Investments** and **Investment Products** tabs.
 
 **Clients** keeps each company with an optional contact name, number and address. **Catalog** keeps each product
 with its size. The forms suggest what is saved there. If you type something new, the website asks whether to save it.

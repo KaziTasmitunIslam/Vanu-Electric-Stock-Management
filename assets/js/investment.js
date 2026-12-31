@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { esc, num, money, date, today, inWords, paidWith } = window.UI;
+  const { esc, num, money, date, today, inWords, paidWith, plural, quantityCell } = window.UI;
   const Store = window.Store;
   const ALL = "all";
   let shown = ""; // the chosen year, or ALL. Empty picks one.
@@ -18,9 +18,13 @@
     const entries = Store.data.investments.filter((i) => i.companyId === c.id).sort((a, b) => b.date.localeCompare(a.date));
     const total = (kind) => Store.sum(entries.filter((i) => i.kind === kind), (i) => i.amount);
     const payments = entries.filter((i) => i.kind === "Invested");
-    const [amount, returned, cashback] = ["Invested", "Returned", "Cashback"].map(total);
+    const [paid, returned, cashback] = ["Invested", "Returned", "Cashback"].map(total);
+    // Products given count as invested when they have an amount.
+    const goods = Store.data.goods.filter((g) => g.companyId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+    const inGoods = Store.sum(goods, (g) => g.amount);
+    const amount = Store.round(paid + inGoods);
     return {
-      ...c, entries, payments, amount, returned, cashback, net: Store.round(amount - returned - cashback),
+      ...c, entries, payments, goods, inGoods, amount, returned, cashback, net: Store.round(amount - returned - cashback),
       cash: Store.sum(payments, (i) => i.cash), bank: Store.sum(payments, (i) => i.bank)
     };
   });
@@ -50,7 +54,7 @@
     const list = inYear();
     // The contracts of one company stay together, the company with the most invested first.
     const whole = (c) => Store.sum(list.filter((o) => o.year === c.year && same(o, c)), (o) => o.amount);
-    const found = list.filter(STATUS[status][1]).filter((c) => !words || [c.name, ...details(c), c.contract, c.note].some((v) => Store.key(v).includes(words)))
+    const found = list.filter(STATUS[status][1]).filter((c) => !words || [c.name, ...details(c), c.contract, c.note, ...c.goods.map((g) => g.billNo)].some((v) => Store.key(v).includes(words)))
       .map((c) => ({ ...c, whole: whole(c) }))
       .sort((a, b) => b.year.localeCompare(a.year) || b.whole - a.whole || Store.key(a.name).localeCompare(Store.key(b.name))
         || a.contract.localeCompare(b.contract, undefined, { numeric: true }));
@@ -69,17 +73,19 @@
           <td class="last" data-label="Last payment">${c.payments.length ? date(c.payments[0].date) : "–"}</td>
           <td class="n" data-label="Payments">${num(c.payments.length)}</td>
           <td class="n key">${money(c.amount)}<small>${inWords(c.amount)}</small>${c.returned || c.cashback
-            ? `<small>${money(Store.round(c.returned + c.cashback))} came back, net ${money(c.net)}</small>` : ""}</td>
+            ? `<small>${money(Store.round(c.returned + c.cashback))} came back, net ${money(c.net)}</small>` : ""}${c.goods.length
+            ? `<small>Products on ${plural(c.goods.length, "bill")}${c.inGoods ? `, ${money(c.inGoods)}` : ""}</small>` : ""}</td>
           <td class="act">${c.closed ? "" : button("Add investment", "investment", { company: c.id }, "small")}</td>
         </tr>`;
       }).join("")}</tbody></table>`;
   }
 
-  const figures = (label, amount, cash, bank, count = "") => `<dl class="figures ${count ? "" : "three"}">
+  const figures = (label, amount, cash, bank, goods, count = "") => `<dl class="figures">
       <div class="lead"><dt>${label}</dt><dd>${money(amount)}</dd><dd class="aside">${inWords(amount)}</dd></div>
       ${count}
       <div><dt>Paid by cash</dt><dd>${money(cash)}</dd></div>
       <div><dt>Paid by bank</dt><dd>${money(bank)}</dd></div>
+      ${goods ? `<div><dt>Given as products</dt><dd>${money(goods)}</dd></div>` : ""}
     </dl>`;
 
   // Money that came back. Only shown when there is some.
@@ -99,7 +105,7 @@
         <div class="actions">${button("New company", "company", { year: now === ALL ? "" : now }, "primary")}</div></div>
       ${years().length ? `<div class="tabs kinds" role="group" aria-label="Investment for year">${[...years(), ALL].map((y) =>
         `<button type="button" data-invest-year="${esc(y)}" aria-pressed="${y === now}">${y === ALL ? "All years" : esc(y)}</button>`).join("")}</div>` : ""}
-      ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, total("amount"), total("cash"), total("bank"),
+      ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, total("amount"), total("cash"), total("bank"), total("inGoods"),
         `<div><dt>Companies</dt><dd>${num(new Set(list.map((c) => Store.key(c.name))).size)}</dd></div>`)}
       ${backFigures(total("returned"), total("cashback"), total("net"))}
       <section class="panel">
@@ -129,10 +135,10 @@
           button("Add contract", "company", { company: c.id, year: c.year }, c.closed ? "primary" : "")}${
 
           c.closed ? "" : button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
-      ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, siblings.length
+      ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, c.inGoods, siblings.length
         ? `<div><dt>All contracts for ${esc(c.year)}</dt><dd>${money(Store.sum([c, ...siblings], (o) => o.amount))}</dd></div>` : "")}
       ${backFigures(c.returned, c.cashback, c.net)}
-      <section class="panel"><div class="toolbar"><h2>${c.returned || c.cashback ? "Investments and money back" : "Investments"}</h2>${c.amount ? button("Add money back", "moneyBack", { company: c.id }, "small") : ""}</div>
+      <section class="panel"><div class="toolbar"><h2>${c.returned || c.cashback ? "Investments and money back" : "Investments"}</h2>${c.amount || c.goods.length ? button("Add money back", "moneyBack", { company: c.id }, "small") : ""}</div>
       ${!c.entries.length ? `<p class="empty">No investment yet.${c.closed ? "" : " Press Add investment to enter the first one."}</p>` : `<table class="clients invested">
         <thead><tr><th>Date</th><th>Cash or bank</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
         <tbody>${c.entries.map((i) => {
@@ -144,8 +150,19 @@
               ${i.cash && i.bank ? `<small>${money(i.cash)} cash, ${money(i.bank)} bank</small>` : ""}</td>
             <td class="n key">${money(back ? -i.amount : i.amount)}<small>${inWords(i.amount)}</small></td>
             <td class="act">${c.closed && !back ? "" : button("Edit", back ? "moneyBack" : "investment", { company: c.id, id: i.id }, "link")}</td></tr>`;
-        }).join("")}</tbody></table>`}</section>`;
+        }).join("")}</tbody></table>`}</section>
+      ${goodsPanel(c)}`;
   }
+
+  const goodsPanel = (c) => (c.closed && !c.goods.length ? "" : `<section class="panel">
+      <div class="toolbar"><h2>Products given</h2>${c.closed ? "" : button("Add products", "goods", { company: c.id }, "small")}</div>
+      ${!c.goods.length ? `<p class="empty">No products given. Press Add products when you give goods instead of money.</p>` : `<table class="clients invested">
+        <thead><tr><th>Bill no</th><th>Products</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
+        <tbody>${c.goods.map((g) => `<tr>
+          <td class="who"><b>${esc(g.billNo)}</b><small>${date(g.date)}</small></td>
+          <td class="given"><ul>${g.items.map((i) => `<li><span>${esc(i.product)}</span><span>${quantityCell(i)}</span></li>`).join("")}</ul></td>
+          <td class="n key">${g.amount ? `${money(g.amount)}<small>${inWords(g.amount)}</small>` : `<span class="unset">No amount</span>`}</td>
+          <td class="act">${c.closed ? "" : button("Edit", "goods", { company: c.id, id: g.id }, "link")}</td></tr>`).join("")}</tbody></table>`}</section>`);
 
   document.addEventListener("click", (event) => {
     const group = event.target.closest("[data-invest-status]");

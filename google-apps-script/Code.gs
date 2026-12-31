@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 16; // the website checks this to know what the script can store
+var VERSION = 17; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -110,6 +110,17 @@ var TABLES = {
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true,
     added: { companyId: '', contract: '', kind: '' }
+  },
+  // Products given to those companies, one row per product. The amount is optional, and on the first row only.
+  goods: {
+    sheet: 'Investment Products',
+    cols: {
+      id: 'Entry ID', year: 'For Year', company: 'Company', contract: 'Contract', date: 'Date', billNo: 'Bill No',
+      product: 'Product', pieces: 'Quantity', unit: 'Unit', perCarton: 'Pieces per Carton', amount: 'Amount',
+      words: 'In Words', companyId: 'Company ID'
+    },
+    nums: ['pieces', 'perCarton', 'amount'],
+    autoCreate: true
   }
 };
 
@@ -412,7 +423,8 @@ function readAll_() {
     settlements: rows_('settlements'),
     charges: rows_('charges'),
     companies: rows_('companies'),
-    investments: rows_('investments')
+    investments: rows_('investments'),
+    goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words'])
   };
 }
 
@@ -433,7 +445,8 @@ function save_(records) {
   var companies = (records.companies || []).map(cleanCompany_);
   var investments = (records.investments || []).map(cleanInvestment_);
   var companyById = index_(now.companies.concat(companies));
-  investments.forEach(function (i) {
+  var goods = (records.goods || []).map(cleanGoods_);
+  investments.concat(goods).forEach(function (i) {
     if (!companyById[i.companyId]) throw fail_('That company no longer exists. Refresh the page.');
   });
 
@@ -482,13 +495,21 @@ function save_(records) {
   charges.forEach(function (c) { put_('charges', c.id, [merge_(c, names(c))]); });
   companies.forEach(function (c) {
     put_('companies', c.id, [c]);
-    relabel_('investments', 'companyId', c.id, 'company', c.name);
-    relabel_('investments', 'companyId', c.id, 'year', c.year);
-    relabel_('investments', 'companyId', c.id, 'contract', c.contract);
+    ['investments', 'goods'].forEach(function (key) {
+      relabel_(key, 'companyId', c.id, 'company', c.name);
+      relabel_(key, 'companyId', c.id, 'year', c.year);
+      relabel_(key, 'companyId', c.id, 'contract', c.contract);
+    });
   });
   investments.forEach(function (i) {
     var company = companyById[i.companyId];
     put_('investments', i.id, [merge_(i, { company: company.name, year: company.year, contract: company.contract })]);
+  });
+  goods.forEach(function (g) {
+    var company = companyById[g.companyId];
+    put_('goods', g.id, g.items.map(function (item, i) {
+      return merge_(g, item, { company: company.name, year: company.year, contract: company.contract }, i ? { amount: '', words: '' } : {});
+    }));
   });
   refreshTotals_();
 
@@ -537,8 +558,8 @@ function remove_(type, id) {
   function uses(field) {
     return now.payments.concat(now.chalans, now.bills, now.settlements, now.charges).some(function (r) { return r[field] === id; });
   }
-  if (type === 'companies' && now.investments.some(function (i) { return i.companyId === id; })) {
-    throw fail_('This company still has investments. Delete those first.');
+  if (type === 'companies' && now.investments.concat(now.goods).some(function (i) { return i.companyId === id; })) {
+    throw fail_('This company still has investments or products. Delete those first.');
   }
   if (type === 'clients' && uses('clientId')) throw fail_('This client still has entries. Delete those first.');
   if (type === 'bills' && now.charges.some(function (c) { return c.billId === id; })) {
@@ -714,6 +735,13 @@ function cleanInvestment_(i) {
     amount: round_(cash + bank), words: text_(i.words), cash: cash, bank: bank,
     bankName: bank ? text_(i.bankName, 'Bank name', true) : '',
     accountNo: bank ? text_(i.accountNo) : '', chequeNo: bank ? text_(i.chequeNo) : '', note: text_(i.note)
+  };
+}
+
+function cleanGoods_(g) {
+  return {
+    id: id_(g.id), companyId: id_(g.companyId), date: date_(g.date), billNo: text_(g.billNo, 'Bill no', true),
+    amount: number_(g.amount, 'Amount'), words: text_(g.words), items: items_(g.items)
   };
 }
 

@@ -218,7 +218,7 @@
   // knownItems are products already on this bill or chalan, which are not asked about again.
   async function settleNew(records, knownItems, ids) {
     const known = new Set(knownItems.map((i) => Store.key(i.product)));
-    const lists = [...(records.bills || []), ...(records.chalans || [])].map((r) => r.items);
+    const lists = [...(records.bills || []), ...(records.chalans || []), ...(records.goods || [])].map((r) => r.items);
     const fresh = new Map();
     lists.flat().forEach(({ product }) => {
       const k = Store.key(product);
@@ -917,7 +917,7 @@
     const near = Array.from({ length: 8 }, (_, i) => String(Number(today().slice(0, 4)) - 2 + i));
     const choices = [...new Set([...near, forYear, ...all.map((c) => c.year)])].sort();
     const names = new Map(all.map((c) => [Store.key(c.name), c.name]));
-    const used = old && Store.data.investments.some((i) => i.companyId === id);
+    const used = old && [...Store.data.investments, ...Store.data.goods].some((i) => i.companyId === id);
 
     open({
       title: old ? "Edit company" : base ? `Add contract with ${base.name}` : "New company",
@@ -932,7 +932,7 @@
         ${field("phone", "Number", value.phone)}
         ${field("address", "Address", value.address, { wide: true })}
         ${field("note", "Note", value.note, { wide: true, hint: "Only for this year and contract" })}
-        ${used ? `<p class="hint wide">To delete this ${old.contract ? "contract" : "company"}, delete its investments first.</p>` : ""}
+        ${used ? `<p class="hint wide">To delete this ${old.contract ? "contract" : "company"}, delete its investments and products first.</p>` : ""}
         <datalist id="company-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
       onRemove: old && !used && { type: "companies", id, go: "#/investment" },
       removeText: old && `Delete ${old.name}${old.contract ? `, contract ${old.contract},` : ""} for ${old.year}?`,
@@ -1055,5 +1055,46 @@
     });
   }
 
-  window.Forms = { company, closeCompany, reopenCompany, investment, moneyBack, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
+  // Products given to a company instead of money.
+  function goods({ id, company: companyId }) {
+    const old = id ? Store.data.goods.find((g) => g.id === id) : null;
+    const recordId = id || Store.newId();
+    const { linkTo } = window.Investment;
+    const owner = window.Investment.company(companyId);
+    const WORDS = "Leave empty if there is no amount";
+
+    open({
+      title: old ? "Edit products" : `Products given to ${owner.name}`,
+      subtitle: `For ${owner.year}${owner.contract ? `, contract ${owner.contract}` : ""}`,
+      submit: "Save products",
+      body: `
+        ${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}
+        ${field("date", "Date", old ? old.date : today(), { type: "date", required: true })}
+        ${lines(old ? old.items : [], false)}
+        ${field("total", "Amount", old && old.amount || "", { number: true, wide: true, hint: WORDS })}`,
+      onRemove: old && { type: "goods", id },
+      removeText: old && `Delete the products given to ${owner.name} on bill ${old.billNo}?`,
+      live(form) {
+        const f = form.elements;
+        const total = readNumber(f.total.value);
+        $("small", f.total.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : WORDS);
+        const no = Store.key(f.billNo.value);
+        const twin = no && Store.data.goods.some((g) => g.id !== id && g.companyId === companyId && Store.key(g.billNo) === no);
+        return `<dl><div><dt>Total quantity</dt><dd>${draftQuantity(form)}</dd></div></dl>
+          ${twin ? `<ul class="warnings"><li>Bill ${esc(f.billNo.value.trim())} is already here for this company.</li></ul>` : ""}`;
+      },
+      save(form) {
+        const billNo = text(form, "billNo", "Bill no");
+        const day = text(form, "date", "Date");
+        const items = readItems(form);
+        const total = amount(form.elements.total, "Amount");
+        return {
+          records: { goods: [{ id: recordId, companyId, date: day, billNo, amount: total, words: inWords(total), items }] },
+          knownItems: old ? old.items : [], go: linkTo(companyId)
+        };
+      }
+    });
+  }
+
+  window.Forms = { company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
 })();
