@@ -2,12 +2,12 @@
 (function () {
   "use strict";
 
-  const { $, esc, num, money, date, today, plural, quantity, itemQuantity, quantityCell, paidWith, toast } = window.UI;
+  const { $, esc, num, money, date, today, plural, quantity, itemQuantity, quantityCell, paidWith, button, toast } = window.UI;
   const Store = window.Store;
   const view = $("#view");
 
   const list = { kind: "advance", filter: "due", bills: "open" };
-  const search = { "due-delivery": "", bills: "", investment: "", company: "", clients: "", catalog: "" };
+  const search = { "due-delivery": "", bills: "", investment: "", "extra-payments": "", company: "", clients: "", catalog: "" };
   let state = "loading"; // loading, ready or failed
   let failure = "";
   let updating = false; // a newer copy is on its way
@@ -25,10 +25,6 @@
   };
   // These two are only shown when something is in them.
   const OCCASIONAL = ["rates", "over"];
-
-  const button = (label, act, data = {}, style = "") =>
-    `<button type="button" class="btn ${style}" data-act="${act}" ${Object.entries(data)
-      .map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${label}</button>`;
 
   // A completed deal can be read but not changed, so its buttons are left out.
   const buttonsFor = (account) => (account.settled ? () => "" : button);
@@ -524,7 +520,7 @@
       <button class="btn primary">Sign in</button>
     </form>`;
 
-  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", investment: "Investment", company: "Company", clients: "Clients", catalog: "Catalog" };
+  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", investment: "Investment", "extra-payments": "Extra Payments", company: "Company", clients: "Clients", catalog: "Catalog" };
 
   const loadingView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1><p>Loading from Google Sheets…</p></div></div>
     <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
@@ -534,10 +530,11 @@
 
   /* ---------- Rendering ---------- */
 
-  const section = () => (location.hash.match(/^#\/(due-delivery|bills|investment|company|clients|catalog)\b/) || [])[1] || "home";
+  const section = () => (location.hash.match(/^#\/(due-delivery|bills|investment|extra-payments|company|clients|catalog)\b/) || [])[1] || "home";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
   const companyRoute = () => decodeURIComponent((location.hash.match(/^#\/investment\/([^/]+)/) || [])[1] || "");
+  const payeeRoute = () => decodeURIComponent((location.hash.match(/^#\/extra-payments\/([^/]+)/) || [])[1] || "");
   const billRoute = () => decodeURIComponent((location.hash.match(/^#\/bills\/([^/]+)/) || [])[1] || "");
 
   let shown = ""; // the screen as it was last drawn
@@ -563,6 +560,7 @@
       : state === "failed" ? failedView()
       : section() === "home" ? window.Home.view()
       : section() === "investment" ? window.Investment.view(companyRoute(), search.investment)
+      : section() === "extra-payments" ? window.Extra.view(payeeRoute(), search["extra-payments"])
       : section() === "bills" ? (invoice ? invoiceView(invoice) : billsView())
       : section() === "company" ? firmsView()
       : section() === "clients" ? clientsView()
@@ -590,6 +588,7 @@
     suggest("#client-list", Store.clients.filter((c) => c.listed === "Yes")
       .map((c) => `<option value="${esc(c.name)}" ${c.address ? `label="${esc(c.address)}"` : ""}></option>`).join(""));
     suggest("#account-list", options(Store.clients));
+    suggest("#payee-list", window.Extra.suggestions());
   }
 
   const suggested = {};
@@ -675,7 +674,7 @@
     }
     const target = event.target.closest("[data-act]");
     if (!target) return;
-    const { act, client, bill, id, amount, company, year } = target.dataset;
+    const { act, client, bill, id, amount, company, year, payee } = target.dataset;
     const clientId = client || routeId();
     if (act === "refresh") load(true);
     else if (act === "logout") {
@@ -684,13 +683,13 @@
     }
     else if (act === "print") window.print();
     else if (act === "advance") window.Forms.advance({ clientId });
-    else window.Forms[act]({ clientId, billId: bill, id, amount, company, year });
+    else window.Forms[act]({ clientId, billId: bill, id, amount, company, year, payee });
   });
 
   document.addEventListener("input", (event) => {
     if (event.target.id !== "search") return;
     search[section()] = event.target.value;
-    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, investment: () => window.Investment.rows(search.investment), company: firmRows, clients: clientRows, catalog: catalogRows }[section()]();
+    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, investment: () => window.Investment.rows(search.investment), "extra-payments": () => window.Extra.rows(search["extra-payments"]), company: firmRows, clients: clientRows, catalog: catalogRows }[section()]();
   });
 
   document.addEventListener("submit", async (event) => {

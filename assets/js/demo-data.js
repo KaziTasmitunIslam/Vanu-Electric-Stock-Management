@@ -38,6 +38,16 @@ window.VANU_DEMO = function () {
       { id: "demo-v3", companyId: "demo-w2", date: "2025-11-20", amount: 275000, cash: 0, bank: 275000,
         bankName: "Islami Bank Bangladesh", accountNo: "", chequeNo: "0000789", note: "" }
     ],
+    payees: [
+      { id: "demo-n1", name: "Sample Van Driver", kind: "Other", phone: "01700-000021", address: "" },
+      { id: "demo-n2", name: "Mitali Electronics", kind: "Client", phone: "01700-000002", address: "Sample address 2" },
+      { id: "demo-n3", name: "Sample Fan Industries", kind: "Company", phone: "01700-000011", address: "Sample address 11" }
+    ],
+    extras: [
+      { id: "demo-x1", payeeId: "demo-n1", date: "2026-12-22", amount: 3500, cash: 3500, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "Van rent" },
+      { id: "demo-x2", payeeId: "demo-n1", date: "2026-12-08", amount: 2000, cash: 2000, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-x3", payeeId: "demo-n2", date: "2026-12-15", amount: 12000, cash: 2000, bank: 10000, bankName: "City Bank", accountNo: "", chequeNo: "0000321", note: "" }
+    ],
     charges: [
       { id: "demo-e1", clientId: "demo-c3", billId: "demo-b3", name: "Delivery charge", amount: 1200, paid: "No" },
       { id: "demo-e2", clientId: "demo-c4", billId: "demo-b2", name: "Delivery charge", amount: 800, paid: "Yes" }

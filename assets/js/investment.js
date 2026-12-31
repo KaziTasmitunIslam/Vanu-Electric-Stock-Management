@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { esc, num, money, date, today, inWords, paidWith, plural } = window.UI;
+  const { esc, num, money, date, today, inWords, paidWith, plural, button } = window.UI;
   const Store = window.Store;
   const ALL = "all";
   let shown = ""; // the chosen year, or ALL. Empty picks one.
@@ -44,10 +44,6 @@
   }
 
   const inYear = () => companies().filter((c) => year() === ALL || c.year === year());
-
-  const button = (label, act, data = {}, style = "") =>
-    `<button type="button" class="btn ${style}" data-act="${act}" ${Object.entries(data)
-      .map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${label}</button>`;
 
   const mark = (c) => (c.closed ? `<span class="status done">Closed</span>` : `<span class="status due">Running</span>`);
 

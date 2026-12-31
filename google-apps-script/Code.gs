@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 20; // the website checks this to know what the script can store
+var VERSION = 21; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -129,6 +129,23 @@ var TABLES = {
     nums: ['amount'],
     autoCreate: true,
     added: { amount: '', words: '', client: '' }
+  },
+  // The website's Extra Payments section: who was paid. They can be a company, a client or anyone else.
+  payees: {
+    sheet: 'Extra Payment Names',
+    cols: { id: 'Name ID', name: 'Name', kind: 'Type', phone: 'Number', address: 'Address' },
+    nums: [],
+    autoCreate: true
+  },
+  // The payments made to them. They never change Due delivery or Investment.
+  extras: {
+    sheet: 'Extra Payments',
+    cols: {
+      id: 'Payment ID', name: 'Name', date: 'Date', amount: 'Amount', words: 'In Words', cash: 'Cash', bank: 'Bank Amount',
+      bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No', note: 'Note', payeeId: 'Name ID'
+    },
+    nums: ['amount', 'cash', 'bank'],
+    autoCreate: true
   }
 };
 
@@ -451,7 +468,9 @@ function readAll_() {
     firms: rows_('firms'),
     companies: rows_('companies'),
     investments: rows_('investments'),
-    goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words', 'client'])
+    goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words', 'client']),
+    payees: rows_('payees'),
+    extras: rows_('extras')
   };
 }
 
@@ -476,6 +495,13 @@ function save_(records) {
   var goods = (records.goods || []).map(cleanGoods_);
   investments.concat(goods).forEach(function (i) {
     if (!companyById[i.companyId]) throw fail_('That company no longer exists. Refresh the page.');
+  });
+
+  var payees = (records.payees || []).map(cleanPayee_);
+  var extras = (records.extras || []).map(cleanExtra_);
+  var payeeById = index_(now.payees.concat(payees));
+  extras.forEach(function (p) {
+    if (!payeeById[p.payeeId]) throw fail_('That name no longer exists. Refresh the page.');
   });
 
   var closed = closed_(now);
@@ -540,6 +566,11 @@ function save_(records) {
       return merge_(g, item, { company: company.name, year: company.year, contract: company.contract }, i ? { amount: '', words: '' } : {});
     }));
   });
+  payees.forEach(function (p) {
+    put_('payees', p.id, [p]);
+    relabel_('extras', 'payeeId', p.id, 'name', p.name);
+  });
+  extras.forEach(function (p) { put_('extras', p.id, [merge_(p, { name: payeeById[p.payeeId].name })]); });
   refreshTotals_();
 
   SpreadsheetApp.flush();
@@ -589,6 +620,9 @@ function remove_(type, id) {
   }
   if (type === 'companies' && now.investments.concat(now.goods).some(function (i) { return i.companyId === id; })) {
     throw fail_('This company still has investments or products. Delete those first.');
+  }
+  if (type === 'payees' && now.extras.some(function (p) { return p.payeeId === id; })) {
+    throw fail_('This name still has payments. Delete those first.');
   }
   if (type === 'clients' && uses('clientId')) throw fail_('This client still has entries. Delete those first.');
   if (type === 'bills' && now.charges.some(function (c) { return c.billId === id; })) {
@@ -783,6 +817,25 @@ function cleanGoods_(g) {
     id: id_(g.id), companyId: id_(g.companyId), date: date_(g.date), billNo: text_(g.billNo, 'Bill no', true),
     amount: amount, words: text_(g.words), client: client,
     items: client ? [] : g.items.map(function (item) { return { product: text_(item.product, 'Product', true) }; })
+  };
+}
+
+function cleanPayee_(p) {
+  return {
+    id: id_(p.id), name: text_(p.name, 'Name', true), kind: ['Company', 'Client'].indexOf(p.kind) >= 0 ? p.kind : 'Other',
+    phone: text_(p.phone), address: text_(p.address)
+  };
+}
+
+function cleanExtra_(p) {
+  var cash = number_(p.cash, 'Cash');
+  var bank = number_(p.bank, 'Bank amount');
+  if (cash + bank <= 0) throw fail_('Enter the amount.');
+  return {
+    id: id_(p.id), payeeId: id_(p.payeeId), date: date_(p.date),
+    amount: round_(cash + bank), words: text_(p.words), cash: cash, bank: bank,
+    bankName: bank ? text_(p.bankName, 'Bank name', true) : '',
+    accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', note: text_(p.note)
   };
 }
 

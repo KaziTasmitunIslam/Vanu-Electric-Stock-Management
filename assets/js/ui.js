@@ -80,6 +80,11 @@
     return itemQuantity(item, n) + (size ? `<small>${plural(window.Store.round(n * size), "piece")}</small>` : "");
   };
 
+  // A button that opens a form or does what "act" says (see the click handler in app.js).
+  const button = (label, act, data = {}, style = "") =>
+    `<button type="button" class="btn ${style}" data-act="${act}" ${Object.entries(data)
+      .map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${label}</button>`;
+
   let toastTimer;
   function toast(message) {
     const box = $("#toast");
@@ -158,5 +163,5 @@
     });
   }
 
-  window.UI = { inWords, paidWith, askNew, $, $$, esc, num, money, date, today, readNumber, plural, quantity, itemQuantity, quantityCell, toast, ask };
+  window.UI = { inWords, paidWith, askNew, $, $$, esc, num, money, date, today, readNumber, plural, quantity, itemQuantity, quantityCell, button, toast, ask };
 })();

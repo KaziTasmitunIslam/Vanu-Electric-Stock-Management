@@ -221,25 +221,33 @@
     box.innerHTML = options;
   }
 
+  // The name in Extra Payments these records belong to.
+  const payeeOf = (records) => (records.payees || [])[0]
+    || ((records.extras || [])[0] && Store.data.payees.find((p) => p.id === records.extras[0].payeeId));
+
   // The client in these records who is not in the Clients section, as a record that can be saved there.
   function unsavedClient(records, ids) {
     const added = (records.clients || [])[0];
     if (added) return added;
     const paid = (records.goods || []).find((g) => g.client);
     const linked = ["bills", "payments", "chalans", "settlements", "charges"].flatMap((type) => records[type] || [])[0];
-    const known = paid ? Store.clientByName(paid.client) : linked && Store.client(linked.clientId);
+    const payee = payeeOf(records);
+    const typed = paid ? { name: paid.client } : payee && payee.kind === "Client" ? payee : null;
+    const known = typed ? Store.clientByName(typed.name) : linked && Store.client(linked.clientId);
     if (paid && known) paid.client = known.name;
     if (known) return known.listed === "Yes" ? null : Store.data.clients.find((c) => c.id === known.id);
-    if (!paid) return null;
+    if (!typed) return null;
     ids.client = ids.client || Store.newId();
-    return { id: ids.client, name: paid.client, person: "", phone: "", address: "", note: "" };
+    return { id: ids.client, name: typed.name, person: "", phone: typed.phone || "", address: typed.address || "", note: "" };
   }
 
   // The company in these records that is not in the Company section. An older script cannot store it.
   function unsavedCompany(records) {
     if (Store.outdated) return null;
     const inside = [...(records.investments || []), ...(records.goods || [])][0];
-    const entry = (records.companies || [])[0] || (inside && Store.data.companies.find((c) => c.id === inside.companyId));
+    const payee = payeeOf(records);
+    const entry = (records.companies || [])[0] || (inside && Store.data.companies.find((c) => c.id === inside.companyId))
+      || (payee && payee.kind === "Company" && { owner: "", ...payee });
     return entry && !Store.firmByName(entry.name) ? entry : null;
   }
 
@@ -879,6 +887,12 @@
     });
   }
 
+  // Names in Extra Payments that are this saved client or company, with its changed name and details.
+  function matchingPayees(kind, oldName, { name, phone, address }) {
+    return Store.data.payees.filter((p) => p.kind === kind && Store.key(p.name) === Store.key(oldName))
+      .map((p) => ({ ...p, name, phone, address }));
+  }
+
   // Without a clientId this adds a new client.
   function client({ clientId } = {}) {
     const old = clientId ? Store.client(clientId) : null;
@@ -909,7 +923,7 @@
         // Payments this client made directly to a company carry the name, so they get the new one.
         const goods = !old || old.name === name ? [] : Store.data.goods
           .filter((g) => g.client && Store.key(g.client) === Store.key(old.name)).map((g) => ({ ...g, client: name }));
-        return { own: { clients }, records: { clients, goods } };
+        return { own: { clients }, records: { clients, goods, payees: old ? matchingPayees("Client", old.name, clients[0]) : [] } };
       }
     });
   }
@@ -948,7 +962,7 @@
         ${field("owner", "Owner name", value.owner)}${field("phone", "Number", value.phone)}
         ${field("address", "Address", value.address, { wide: true })}
         ${field("note", "Note", value.note, { wide: true })}
-        ${old ? `<p class="hint wide">The name and details also change in Investment.</p>` : ""}`,
+        ${old ? `<p class="hint wide">The name and details also change in Investment and Extra Payments.</p>` : ""}`,
       onRemove: old && { type: "firms", id, go: "#/company" },
       removeText: old && `Delete ${old.name} from Company? Its investments are not deleted.`,
       save(form) {
@@ -966,7 +980,7 @@
         const companies = named(old ? old.name : name)
           .map((c) => (old ? { ...c, ...about } : { ...c, name, owner: about.owner || c.owner, phone: about.phone || c.phone, address: about.address || c.address }))
           .filter((c) => { const was = all.find((o) => o.id === c.id); return Object.keys(about).some((k) => c[k] !== was[k]); });
-        return { own: { firms }, records: { firms, companies } };
+        return { own: { firms }, records: { firms, companies, payees: old ? matchingPayees("Company", old.name, about) : [] } };
       }
     });
   }
@@ -1101,6 +1115,30 @@
     return total;
   }
 
+  // One amount paid by cash, bank or both. The separate amounts are only needed when both are ticked.
+  const both = (form) => form.elements.byCash.checked && form.elements.byBank.checked;
+
+  function liveSplit(form) {
+    const paid = livePaid(form);
+    $("[data-cash]", form).hidden = !both(form);
+    form.elements.bank.parentElement.hidden = !both(form);
+    if (!both(form)) return "";
+    const left = Store.round((readNumber(form.elements.total.value) || 0) - paid);
+    return `<dl><div><dt>Cash and bank together</dt><dd class="${left ? "bad" : ""}">${money(paid)}</dd></div>
+      ${left ? `<div><dt>${left > 0 ? "Still to enter" : "Too much"}</dt><dd class="bad">${money(Math.abs(left))}</dd></div>` : ""}</dl>`;
+  }
+
+  function readSplit(form) {
+    const f = form.elements;
+    const total = readTotal(form);
+    if (!both(form)) [f.cash, f.bank].forEach((input) => { input.value = total; });
+    const paid = readPayment(form);
+    if (Store.round(paid.cash + paid.bank) !== total) {
+      throw new Problem(`Cash and bank together must be ${money(total)}.`, f.cash);
+    }
+    return { amount: total, words: inWords(total), ...paid };
+  }
+
   function liveGoods(form, companyId, id) {
     const { payer } = form.elements;
     const client = payer && Store.clientByName(payer.value);
@@ -1156,7 +1194,6 @@
     const recordId = id || Store.newId();
     const { linkTo } = window.Investment;
     const owner = window.Investment.company(companyId);
-    const both = (f) => f.byCash.checked && f.byBank.checked;
     const withGoods = !old && !back; // a saved entry stays money, products or a client's payment
     const isGoods = (f) => withGoods && (f.byGoods.checked || f.byClient.checked);
 
@@ -1186,7 +1223,7 @@
       live(form) {
         const f = form.elements;
         const total = readNumber(f.total.value);
-        const paid = livePaid(form);
+        const split = liveSplit(form);
         showWords(form);
         if (withGoods) {
           $("[data-goods]", form).hidden = !isGoods(f);
@@ -1195,34 +1232,22 @@
         }
         if (isGoods(f)) return liveGoods(form, companyId);
 
-        // The separate amounts are only needed when cash and bank are used together.
-        $("[data-cash]", form).hidden = !both(f);
-        f.bank.parentElement.hidden = !both(f);
         const net = Store.round(owner.net + (old ? old.amount : 0) - (total || 0));
         const after = back ? `<dl><div><dt>Invested</dt><dd>${money(owner.amount)}</dd></div>
           <div><dt>Net after this</dt><dd class="${net < 0 ? "bad" : ""}">${money(net)}</dd></div></dl>
           ${net < 0 ? `<ul class="warnings"><li>More money comes back than was invested. You can still save it.</li></ul>` : ""}` : "";
-        if (!both(f)) return after;
-        const left = Store.round((total || 0) - paid);
-        return `${after}<dl><div><dt>Cash and bank together</dt><dd class="${left ? "bad" : ""}">${money(paid)}</dd></div>
-          ${left ? `<div><dt>${left > 0 ? "Still to enter" : "Too much"}</dt><dd class="bad">${money(Math.abs(left))}</dd></div>` : ""}</dl>`;
+        return after + split;
       },
       save(form) {
         const f = form.elements;
         if (isGoods(f)) return saveGoods(form, companyId, recordId, null, f.byClient.checked);
         if (withGoods && !f.byCash.checked && !f.byBank.checked) throw new Problem("Choose cash, bank, product or client.", f.byCash);
         const day = text(form, "date", "Date");
-        const total = readTotal(form);
-        if (!both(f)) [f.cash, f.bank].forEach((input) => { input.value = total; });
-        const paid = readPayment(form);
-        if (Store.round(paid.cash + paid.bank) !== total) {
-          throw new Problem(`Cash and bank together must be ${money(total)}.`, f.cash);
-        }
         return {
           settled: true,
           records: { investments: [{
             id: recordId, companyId, date: day, kind: back ? f.kind.value : "Invested",
-            amount: total, words: inWords(total), ...paid,
+            ...readSplit(form),
             note: old ? old.note : "" // from before the note moved to the company
           }] }, go: linkTo(companyId)
         };
@@ -1230,5 +1255,84 @@
     });
   }
 
-  window.Forms = { company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
+  /* ---------- Extra payments ---------- */
+
+  // Someone who gets extra payments. Without an id this adds a new name.
+  function payee({ id } = {}) {
+    const old = id ? window.Extra.payee(id) : null;
+    const recordId = id || Store.newId();
+    const value = old || { name: "", kind: "Other", phone: "", address: "" };
+    const { saved, linkTo, KINDS } = window.Extra;
+    const HINT = "Choose a saved company or client, or type any name";
+
+    open({
+      title: old ? "Edit name" : "New name",
+      submit: "Save name",
+      body: `${field("name", "Name", value.name, { list: "payee-list", required: true, wide: true, hint: HINT })}
+        <fieldset class="choice three wide"><legend>Who is it?</legend>${Object.entries(KINDS).map(([kind, label]) =>
+          `<label><input type="radio" name="kind" value="${kind}" ${kind === value.kind ? "checked" : ""}><span><b>${label}</b></span></label>`).join("")}</fieldset>
+        <div class="pair wide" data-details>${field("phone", "Number", value.phone)}${field("address", "Address", value.address)}</div>
+        ${old && old.payments.length ? `<p class="hint wide">To delete this name, delete its payments first.</p>` : ""}`,
+      onRemove: old && !old.payments.length && { type: "payees", id, go: "#/extra-payments" },
+      removeText: old && `Delete ${old.name} from Extra Payments?`,
+      setup(form) {
+        // A saved name ticks its own type.
+        form.elements.name.addEventListener("input", () => {
+          const { name, kind } = form.elements;
+          if (saved(kind.value, name.value)) return;
+          const found = ["Company", "Client"].find((k) => saved(k, name.value));
+          if (found) kind.value = found;
+        });
+      },
+      live(form) {
+        const { name, kind } = form.elements;
+        const known = saved(kind.value, name.value);
+        $("[data-details]", form).hidden = Boolean(known);
+        $("small", name.parentElement).textContent = !known ? HINT
+          : [known.phone, known.address].filter(Boolean).join(" · ") || `No number or address saved. Add them in ${kind.value === "Client" ? "Clients" : "Company"}.`;
+        return "";
+      },
+      save(form) {
+        const typed = text(form, "name", "Name");
+        const kind = form.elements.kind.value;
+        const known = saved(kind, typed);
+        const name = known ? known.name : typed;
+        const twin = Store.data.payees.find((p) => p.id !== recordId && p.kind === kind && Store.key(p.name) === Store.key(name));
+        if (twin) throw new Problem(`${twin.name} is already there. Open it to add a payment.`, form.elements.name);
+        const detail = (k) => (known ? known[k] || "" : text(form, k));
+        return {
+          settled: true, go: linkTo(recordId),
+          records: { payees: [{ id: recordId, name, kind, phone: detail("phone"), address: detail("address") }] }
+        };
+      }
+    });
+  }
+
+  function extra({ id, payee: payeeId }) {
+    const old = id ? Store.data.extras.find((p) => p.id === id) : null;
+    const owner = window.Extra.payee(payeeId);
+    const recordId = id || Store.newId();
+    open({
+      title: old ? "Edit payment" : `Add payment to ${owner.name}`,
+      subtitle: old ? owner.name : "",
+      submit: "Save payment",
+      body: `
+        ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
+        ${amountField(old ? old.amount : "")}
+        ${paidBy(old || undefined)}
+        ${field("note", "Note", old ? old.note : "", { wide: true, hint: "For example, what the payment was for" })}`,
+      onRemove: old && { type: "extras", id },
+      removeText: old && `Delete the ${money(old.amount)} paid to ${owner.name} on ${date(old.date)}?`,
+      live(form) {
+        showWords(form);
+        return liveSplit(form);
+      },
+      save: (form) => ({
+        settled: true, go: window.Extra.linkTo(payeeId),
+        records: { extras: [{ id: recordId, payeeId, date: text(form, "date", "Date"), ...readSplit(form), note: text(form, "note") }] }
+      })
+    });
+  }
+
+  window.Forms = { payee, extra, company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
 })();

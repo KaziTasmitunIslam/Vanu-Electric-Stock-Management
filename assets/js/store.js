@@ -4,7 +4,7 @@
 
   const API_URL = (window.VANU_CONFIG.API_URL || "").trim();
   const TOKEN_KEY = "vanu-electric-token";
-  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [], charges: [], firms: [], companies: [], investments: [], goods: [] };
+  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [], charges: [], firms: [], companies: [], investments: [], goods: [], payees: [], extras: [] };
 
   const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const sum = (list, pick) => round(list.reduce((total, x) => total + pick(x), 0));
@@ -184,6 +184,7 @@
     const problem =
       d.settlements.some((s) => s.entries.includes(id)) ? "This deal is complete. Undo it first, then make the change."
       : type === "companies" && [...d.investments, ...d.goods].some((i) => i.companyId === id) ? "This company still has investments or products. Delete those first."
+      : type === "payees" && d.extras.some((p) => p.payeeId === id) ? "This name still has payments. Delete those first."
       : type === "clients" && uses("clientId") ? "This client still has entries. Delete those first."
       : bill && d.charges.some((c) => c.billId === id) ? "This bill still has extra charges. Delete those first, in Bills."
       : bill && !isOpenBill(bill) && uses("billId") ? "This bill still has payments or chalans. Delete those first." : "";
@@ -408,7 +409,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 20);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 21);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -416,7 +417,7 @@
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
       const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
       const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
-      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], firms: [...(data.firms || [])].sort((a, b) => a.name.localeCompare(b.name)), companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: (data.investments || []).map((i) => ({ ...i, kind: i.kind || "Invested" })), goods: data.goods || [] };
+      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], firms: [...(data.firms || [])].sort((a, b) => a.name.localeCompare(b.name)), companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: (data.investments || []).map((i) => ({ ...i, kind: i.kind || "Invested" })), goods: data.goods || [], payees: data.payees || [], extras: data.extras || [] };
       Store.data = data;
       Store.clients = buildClients(data);
     },
@@ -456,11 +457,11 @@
 
     // Both return at once. "name" is shown in the saving list. They throw when the change is not possible.
     save(records, name) {
-      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], firms = [], companies = [], investments = [], goods = [] } = records;
+      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], firms = [], companies = [], investments = [], goods = [], payees = [], extras = [] } = records;
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
       const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
-      const needs = firms.length || goods.some((g) => g.client) ? 20 : goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = payees.length || extras.length ? 21 : firms.length || goods.some((g) => g.client) ? 20 : goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

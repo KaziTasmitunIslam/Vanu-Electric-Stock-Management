@@ -61,6 +61,7 @@ password and no client data in it. Never write the password in any of these file
 | You give a company products instead of money | **Investment**, open the company, then **Add investment** and tick **Product**. Enter the amount, bill no and product names |
 | A client pays a company directly | **Investment**, open the company, then **Add investment** and tick **Client**. Enter the amount, bill no and client name. This does not change the client's account in Due delivery |
 | A company gives money back | **Investment**, open the company, then **Add money back**. Choose **Money returned** or **Cashback**. This also works on a closed contract |
+| You pay someone for anything else | **Extra Payments**, then **New name**. Inside the name, press **Add payment** for each payment |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
@@ -93,8 +94,13 @@ A completed deal moves to **Completed deals** at the bottom of the client's page
 **Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. If a company has several contracts in one year, fill in **Contract**, or press **Add contract** on its page. Each contract then has its own note and investments. A new contract can start while another is still running. Press **Mark as closed** when one is complete. It moves from **Running** to **Closed** and cannot be changed until you press **Open again**. The amount is also written in words. It is
 separate from sales and advances, and is saved in the **Investment Companies**, **Investments** and **Investment Products** tabs.
 
+**Extra Payments** keeps who you paid and every payment made to them, by cash, bank or both. A name can be a saved company, a
+saved client or any other person. The number and address are optional. For a saved company or client they come from **Company** or
+**Clients** and are changed there. These payments never change Due delivery, Bills or Investment. They are saved in the
+**Extra Payment Names** and **Extra Payments** tabs.
+
 **Company** keeps the companies you invest in, with owner, number, address and a note, in the **Companies** tab. A change
-there also changes the company in Investment. **Clients** keeps each client with an optional contact name, number and
+there also changes the company in Investment and Extra Payments. **Clients** keeps each client with an optional contact name, number and
 address. **Catalog** keeps each product with its size. The forms suggest what is saved there. Every time a form is saved,
 the website checks its client, company and products, and asks about any that are not saved yet.
 A client you choose not to save still has an account in Due delivery.
@@ -130,6 +136,8 @@ A client you choose not to save still has an account in Due delivery.
 | `assets/js/store.js` | Loads and saves data, works out balances |
 | `assets/js/app.js` | The screens |
 | `assets/js/forms.js` | The entry forms |
+| `assets/js/investment.js` | The Investment section |
+| `assets/js/extra.js` | The Extra Payments section |
 | `assets/js/saving.js` | The saving list in the corner |
 | `assets/js/banks.js` | The list of banks |
 | `assets/js/demo-data.js` | Sample data, used only until `API_URL` is filled in |
