@@ -1334,5 +1334,153 @@
     });
   }
 
-  window.Forms = { payee, extra, company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
+  /* ---------- Stock ---------- */
+
+  // One line of a stock entry: how many, and on which chalan.
+  const move = (kind, product, item = {}) => `<div class="move" data-kind="${kind}" role="group" aria-label="${kind}">
+      <label><span>Quantity</span><input class="m-quantity" inputmode="decimal" autocomplete="off" value="${esc(item.quantity || "")}"></label>
+      <label data-unit><span>Unit</span><select class="m-unit">${["Pieces", "Cartons"].map((u) =>
+        `<option ${item.unit === u ? "selected" : ""}>${u}</option>`).join("")}</select></label>
+      <label><span>Chalan no</span><input class="m-chalan" autocomplete="off" value="${esc(item.chalanNo || "")}"></label>
+      <button type="button" class="icon-btn" data-move="remove" aria-label="Remove this line">×</button>
+      <label class="l-carton" hidden><span>Pieces in one carton</span>
+        <input class="m-per" inputmode="decimal" autocomplete="off" value="${esc(item.perCarton || product.perCarton || "")}">
+        <output></output></label>
+    </div>`;
+
+  const moves = (kind, legend, product, items) => {
+    const own = items.filter((i) => i.kind === kind);
+    return `<fieldset class="moves wide"><legend>${legend}</legend>
+      <div data-moves="${kind}">${(own.length ? own : [{}]).map((i) => move(kind, product, i)).join("")}</div>
+      <button type="button" class="btn small" data-move="${kind}">Add another chalan</button></fieldset>`;
+  };
+
+  // The lines as typed so far.
+  const draftMoves = (form, sets) => $$(".move", form).map((row) => {
+    const unit = sets ? "Sets" : $(".m-unit", row).value;
+    return {
+      row, kind: row.dataset.kind, unit, chalanNo: $(".m-chalan", row).value.trim(),
+      quantity: readNumber($(".m-quantity", row).value) || 0, perCarton: unit === "Cartons" ? readNumber($(".m-per", row).value) || 0 : 0
+    };
+  });
+
+  function readMoves(form, sets) {
+    return draftMoves(form, sets).filter(({ row, chalanNo }) => chalanNo || $(".m-quantity", row).value.trim()).map(({ row, kind, unit, chalanNo }) => {
+      const quantity = amount($(".m-quantity", row), "Quantity");
+      if (quantity <= 0) throw new Problem(`Enter how many were ${kind.toLowerCase()}.`, $(".m-quantity", row));
+      if (!chalanNo) throw new Problem(`Enter the chalan no for what was ${kind.toLowerCase()}.`, $(".m-chalan", row));
+      const perCarton = unit === "Cartons" ? amount($(".m-per", row), "Pieces in one carton") : 0;
+      if (unit === "Cartons" && perCarton <= 0) throw new Problem("Enter how many pieces are in one carton.", $(".m-per", row));
+      return { kind, quantity, unit, perCarton, chalanNo };
+    });
+  }
+
+  // One day of one product. A new entry on a day that already has one is added to it.
+  function stock({ id, product: productId }) {
+    const { one, before, sumOf, count, linkTo } = window.Stock;
+    const product = one(productId);
+    const old = id ? product.days.find((d) => d.id === id) : null;
+    const recordId = id || Store.newId();
+    const others = product.days.filter((d) => d.id !== id);
+    const sameDay = (form) => others.find((d) => d.date === form.elements.date.value);
+    const earlier = (form) => before(productId, form.elements.date.value, id);
+    const counted = (form) => (form.elements.counted ? form.elements.counted.value : product.unit);
+    const isTyped = (form) => form.elements.before.dataset.typed !== undefined && form.elements.before.value.trim() !== "";
+    // Changed by hand, so a note is needed.
+    const isEdited = (form) => { const e = earlier(form); return Boolean(e) && isTyped(form) && readNumber(form.elements.before.value) !== e.amount; };
+
+    open({
+      title: old ? "Edit stock entry" : "Add stock entry",
+      subtitle: product.label,
+      submit: "Save entry",
+      body: `
+        ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
+        ${others.length ? "" : `<fieldset class="choice wide"><legend>Count this product in</legend>
+          ${["Pieces", "Sets"].map((u) => `<label><input type="radio" name="counted" value="${u}" ${u === product.unit ? "checked" : ""}><span><b>${u}</b></span></label>`).join("")}</fieldset>`}
+        <div class="wide" data-before>${field("before", "Stock before", old && old.how !== "Auto" ? old.before : "", { number: true, required: true, hint: " " })}</div>
+        <div class="wide" data-reason>${field("reason", "Why is it changed?", old ? old.reason : "", { required: true })}</div>
+        ${moves("Added", "Added", product, old ? old.items : [])}
+        ${moves("Sold", "Sold", product, old ? old.items : [])}`,
+      onRemove: old && { type: "stock", id, go: linkTo(productId) },
+      removeText: old && `Delete the stock entry of ${date(old.date)} for ${product.label}? The days after it are counted again.`,
+      setup(form, refresh) {
+        const input = form.elements.before;
+        if (old && old.how !== "Auto") input.dataset.typed = "";
+        input.addEventListener("input", () => { input.dataset.typed = ""; });
+        // Leaving it empty brings back the calculated number.
+        input.addEventListener("change", () => { if (!input.value.trim()) delete input.dataset.typed; });
+        form.addEventListener("click", (event) => {
+          const target = event.target.closest("[data-move]");
+          if (!target) return;
+          const act = target.dataset.move;
+          if (act === "remove") {
+            const row = target.closest(".move");
+            if (row.parentElement.children.length > 1) row.remove();
+            else row.outerHTML = move(row.dataset.kind, product);
+          } else {
+            const box = $(`[data-moves="${act}"]`, form);
+            box.insertAdjacentHTML("beforeend", move(act, product));
+            $(".m-quantity", box.lastElementChild).focus();
+          }
+          dirty = true;
+          refresh();
+        });
+      },
+      live(form) {
+        const input = form.elements.before;
+        const unit = counted(form);
+        const from = earlier(form);
+        const there = old ? null : sameDay(form);
+        if (input.dataset.typed === undefined) input.value = from ? from.amount : "";
+        $("small", input.parentElement).textContent = from ? `${count(from.amount, unit)} left on ${date(from.date)}` : "How many you had before anything was added or sold on this day";
+        $("[data-before]", form).hidden = Boolean(there);
+        $("[data-reason]", form).hidden = Boolean(there) || !isEdited(form);
+
+        const items = draftMoves(form, unit === "Sets");
+        items.forEach(({ row, quantity, perCarton }) => {
+          const carton = unit !== "Sets" && $(".m-unit", row).value === "Cartons";
+          $("[data-unit]", row).hidden = unit === "Sets";
+          $(".l-carton", row).hidden = !carton;
+          $("output", row).textContent = quantity && perCarton ? `= ${num(Store.round(quantity * perCarton))} pieces` : "";
+        });
+        const start = there ? there.closing : readNumber(input.value) || (from && !isTyped(form) ? from.amount : 0);
+        const [added, sold] = ["Added", "Sold"].map((kind) => sumOf(items, kind));
+        const left = Store.round(start + added - sold);
+        const used = items.filter((i) => i.chalanNo && others.some((d) => d.items.some((o) => o.kind === i.kind && Store.key(o.chalanNo) === Store.key(i.chalanNo))));
+        const warnings = [
+          there && `${date(there.date)} already has an entry. This is added to it.`,
+          ...used.map((i) => `Chalan ${i.chalanNo} is already entered as ${i.kind.toLowerCase()} for this product.`),
+          left < 0 && "More is sold than there was in stock. You can still save it."
+        ].filter(Boolean);
+        return `<dl><div><dt>${there ? "In stock so far" : "Before"}</dt><dd>${num(start)}</dd></div><div><dt>Added</dt><dd>${num(added)}</dd></div>
+          <div><dt>Sold</dt><dd>${num(sold)}</dd></div>
+          <div><dt>In stock after this</dt><dd class="${left < 0 ? "bad" : ""}">${count(left, unit)}</dd></div></dl>
+          ${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+      },
+      save(form) {
+        const day = text(form, "date", "Date");
+        const unit = counted(form);
+        const there = sameDay(form);
+        const input = form.elements.before;
+        if (there && old) throw new Problem(`${date(day)} already has an entry. Edit that one instead.`, form.elements.date);
+        const from = earlier(form);
+        const typed = there || (from && !isTyped(form)) ? 0 : amount(input, "Stock before");
+        if (!there && !from && !input.value.trim()) throw new Problem("Enter how many you had before. Type 0 if there were none.", input);
+        const edited = !there && isEdited(form);
+        const reason = edited ? text(form, "reason", "A note about the change") : "";
+        const items = readMoves(form, unit === "Sets");
+        const how = !from ? "Start" : edited ? "Edited" : "Auto";
+        if (!items.length && (there || how === "Auto")) throw new Problem("Enter what was added or sold.", $(".m-quantity", form));
+        const plain = ({ id: entry, before: was, how: type, reason: why, counted: c }) => ({ id: entry, productId, date: day, before: was, how: type, reason: why, counted: c });
+        const record = there ? { ...plain(there), items: [...there.items, ...items] }
+          : { id: recordId, productId, date: day, before: how === "Auto" ? from.amount : typed, how, reason, counted: unit, items };
+        // The first carton size typed for a product is kept in the catalog.
+        const size = (items.find((i) => i.perCarton) || {}).perCarton;
+        const catalog = size && !product.perCarton ? [{ ...Store.product(productId), perCarton: size }] : [];
+        return { own: { stock: [record] }, records: { stock: [record], catalog }, go: linkTo(productId) };
+      }
+    });
+  }
+
+  window.Forms = { stock, payee, extra, company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
 })();

@@ -61,6 +61,7 @@ password and no client data in it. Never write the password in any of these file
 | You give a company products instead of money | **Investment**, open the company, then **Add investment** and tick **Product**. Enter the amount, bill no and product names |
 | A client pays a company directly | **Investment**, open the company, then **Add investment** and tick **Client**. Enter the amount, bill no and client name. This does not change the client's account in Due delivery |
 | A company gives money back | **Investment**, open the company, then **Add money back**. Choose **Money returned** or **Cashback**. This also works on a closed contract |
+| Products come in or are sold | **Stock**, then **Add entry** beside the product. Enter how many were added or sold and the chalan no |
 | You pay someone for anything else | **Extra Payments**, then **New name**. Inside the name, press **Add payment** for each payment |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
@@ -93,6 +94,13 @@ A completed deal moves to **Completed deals** at the bottom of the client's page
 
 **Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. If a company has several contracts in one year, fill in **Contract**, or press **Add contract** on its page. Each contract then has its own note and investments. A new contract can start while another is still running. Press **Mark as closed** when one is complete. It moves from **Running** to **Closed** and cannot be changed until you press **Open again**. The amount is also written in words. It is
 separate from sales and advances, and is saved in the **Investment Companies**, **Investments** and **Investment Products** tabs.
+
+**Stock** shows every product from Catalog with how many are left. A product has one entry for each day, with what was added and
+sold on each chalan. For the first entry you type how many you had before. After that, each day starts with what was left on the
+entry before it. You can change that number, but then you must write why, and the note is saved. If you correct an older day, the
+days after it are counted again, up to a day where the number was typed by hand. Cartons are counted as pieces. A product can also
+be counted in sets, chosen in its first entry. If the day already has an entry, a new one is added to it. Stock is separate from
+Due delivery: a chalan there does not change the stock by itself. It is saved in the **Stock** tab.
 
 **Extra Payments** keeps who you paid and every payment made to them, by cash, bank or both. A name can be a saved company, a
 saved client or any other person. The number and address are optional. For a saved company or client they come from **Company** or
@@ -137,6 +145,7 @@ A client you choose not to save still has an account in Due delivery.
 | `assets/js/app.js` | The screens |
 | `assets/js/forms.js` | The entry forms |
 | `assets/js/investment.js` | The Investment section |
+| `assets/js/stock.js` | The Stock section |
 | `assets/js/extra.js` | The Extra Payments section |
 | `assets/js/saving.js` | The saving list in the corner |
 | `assets/js/banks.js` | The list of banks |

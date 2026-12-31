@@ -252,6 +252,12 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .l-carton output { color: var(--ink); }
 .unpriced .line { grid-template-columns: minmax(0, 1fr) 90px 110px 36px; }
 .unpriced .l-rate, .unpriced .l-amount, .unpriced .line-head span:nth-child(4), .unpriced .line-head span:nth-child(5) { display: none; }
+/* Stock entry: quantity, unit and chalan no on one line */
+.move { display: grid; grid-template-columns: 1fr 1fr 1.4fr 36px; gap: 8px; align-items: end; margin-bottom: 10px; }
+.move:has([data-unit][hidden]) { grid-template-columns: 1fr 1.4fr 36px; }
+.move label:not(.l-carton) span { display: block; color: var(--muted); font-size: 14px; }
+.move label:not(.l-carton) :is(input, select) { width: 100%; }
+.stock-days td.n small { overflow-wrap: anywhere; }
 .line-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .live:empty { display: none; }
 .live { padding: 14px 24px; background: var(--ground); }
@@ -338,7 +344,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .clients:not(.invested) :is(th, td):nth-child(2) { display: none; }
 }
 
-@media (max-width: 1140px) {
+@media (max-width: 1220px) {
   .bar { flex-wrap: wrap; gap: 6px 8px; height: auto; padding-block: 8px; }
   .nav { order: 1; flex-wrap: wrap; width: 100%; margin-left: -10px; }
 }

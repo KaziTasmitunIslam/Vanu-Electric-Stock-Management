@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 21; // the website checks this to know what the script can store
+var VERSION = 22; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -145,6 +145,19 @@ var TABLES = {
       bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No', note: 'Note', payeeId: 'Name ID'
     },
     nums: ['amount', 'cash', 'bank'],
+    autoCreate: true
+  },
+  // The Stock section: one entry per product and day, with one row for each chalan that added or sold some.
+  // "Stock Before" and "In Stock" are on the first row of an entry and are kept right by refreshStock_().
+  // "Before Type" is Start for a first count, Edited when it was changed by hand, else Auto.
+  stock: {
+    sheet: 'Stock',
+    cols: {
+      id: 'Entry ID', date: 'Date', product: 'Product', before: 'Stock Before', how: 'Before Type', reason: 'Edit Note',
+      kind: 'Added or Sold', quantity: 'Quantity', unit: 'Unit', perCarton: 'Pieces per Carton', total: 'Total Quantity',
+      chalanNo: 'Chalan No', closing: 'In Stock', counted: 'Stock Counted In', productId: 'Product ID'
+    },
+    nums: ['before', 'quantity', 'perCarton', 'total', 'closing'],
     autoCreate: true
   }
 };
@@ -470,8 +483,31 @@ function readAll_() {
     investments: rows_('investments'),
     goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words', 'client']),
     payees: rows_('payees'),
-    extras: rows_('extras')
+    extras: rows_('extras'),
+    stock: stock_()
   };
+}
+
+/** Joins the rows of each stock entry back into one record. */
+function stock_() {
+  var byId = {};
+  var list = [];
+  rows_('stock').forEach(function (row) {
+    var entry = byId[row.id];
+    if (!entry) {
+      entry = byId[row.id] = {
+        id: row.id, productId: row.productId, date: row.date, before: row.before, how: row.how, reason: row.reason,
+        counted: row.counted, items: []
+      };
+      list.push(entry);
+    }
+    if (row.kind) entry.items.push({ kind: row.kind, quantity: row.quantity, unit: row.unit, perCarton: row.perCarton, chalanNo: row.chalanNo });
+  });
+  return list;
+}
+
+function stockTotal_(item) {
+  return round_(item.quantity * (item.unit === 'Cartons' ? item.perCarton : 1));
 }
 
 /* ---------- Saving ---------- */
@@ -504,6 +540,16 @@ function save_(records) {
     if (!payeeById[p.payeeId]) throw fail_('That name no longer exists. Refresh the page.');
   });
 
+  var stock = (records.stock || []).map(cleanStock_);
+  var productById = index_(now.catalog.concat(catalog));
+  var stockById = index_(stock);
+  now.stock.filter(function (s) { return !stockById[s.id]; }).concat(stock).forEach(function (s, i, all) {
+    if (!stockById[s.id]) return;
+    if (!productById[s.productId]) throw fail_('That product no longer exists. Refresh the page.');
+    var twice = all.some(function (o) { return o.id !== s.id && o.productId === s.productId && o.date === s.date; });
+    if (twice) throw fail_('This product already has an entry on that day. Refresh the page and add to it.');
+  });
+
   var closed = closed_(now);
   // The same settlement may be sent twice after a lost connection. Its own entries are then allowed.
   var saving = index_(settlements);
@@ -534,7 +580,17 @@ function save_(records) {
     });
   }
 
-  catalog.forEach(function (p) { put_('catalog', p.id, [p]); });
+  catalog.forEach(function (p) {
+    put_('catalog', p.id, [p]);
+    relabel_('stock', 'productId', p.id, 'product', productLabel_(p));
+  });
+  stock.forEach(function (s) {
+    put_('stock', s.id, (s.items.length ? s.items : [{}]).map(function (item, i) {
+      return merge_(s, item, { product: productLabel_(productById[s.productId]), total: item.kind ? stockTotal_(item) : '' },
+        i ? { before: '', how: '', reason: '' } : {});
+    }));
+  });
+  if (stock.length) refreshStock_();
   clients.forEach(function (c) {
     put_('clients', c.id, [c]);
     ['payments', 'bills', 'chalans', 'settlements', 'charges'].forEach(function (key) { relabel_(key, 'clientId', c.id, 'client', c.name); });
@@ -624,6 +680,9 @@ function remove_(type, id) {
   if (type === 'payees' && now.extras.some(function (p) { return p.payeeId === id; })) {
     throw fail_('This name still has payments. Delete those first.');
   }
+  if (type === 'catalog' && now.stock.some(function (s) { return s.productId === id; })) {
+    throw fail_('This product still has stock entries. Delete those first, in Stock.');
+  }
   if (type === 'clients' && uses('clientId')) throw fail_('This client still has entries. Delete those first.');
   if (type === 'bills' && now.charges.some(function (c) { return c.billId === id; })) {
     throw fail_('This bill still has extra charges. Delete those first, in Bills.');
@@ -638,6 +697,7 @@ function remove_(type, id) {
   now[type].forEach(function (r) { if (r.id === id) log_('Deleted from ' + TABLES[type].sheet, JSON.stringify(r)); });
   put_(type, id, []);
   refreshTotals_();
+  if (type === 'stock') refreshStock_();
   SpreadsheetApp.flush();
   return readAll_();
 }
@@ -656,6 +716,37 @@ function refreshTotals_() {
       delete opened_.bills;
       t.sheet.getRange(i + 1, t.at.total + 1).setNumberFormat('#,##0.##').setValue(total);
     }
+  });
+}
+
+function productLabel_(p) {
+  return [p.name, p.size].filter(String).join(' ');
+}
+
+/** Carries the stock of each product from one day to the next. The website works it out the same way (stock.js). */
+function refreshStock_() {
+  var result = {};
+  var last = {};
+  stock_().sort(function (a, b) { return a.date.localeCompare(b.date); }).forEach(function (s) {
+    var known = last[s.productId] !== undefined;
+    var before = s.how === 'Auto' && known ? last[s.productId] : s.before;
+    var closing = before;
+    s.items.forEach(function (i) { closing += i.kind === 'Added' ? stockTotal_(i) : -stockTotal_(i); });
+    last[s.productId] = round_(closing);
+    result[s.id] = { before: before, closing: round_(closing) };
+  });
+  var t = open_('stock');
+  var seen = {};
+  t.values.forEach(function (row, i) {
+    var id = String(row[t.at.id]);
+    if (i === 0 || !result[id]) return;
+    ['before', 'closing'].forEach(function (col) {
+      var value = seen[id] ? '' : result[id][col];
+      if (row[t.at[col]] === value) return;
+      delete opened_.stock;
+      t.sheet.getRange(i + 1, t.at[col] + 1).setNumberFormat('#,##0.##').setValue(value);
+    });
+    seen[id] = true;
   });
 }
 
@@ -836,6 +927,28 @@ function cleanExtra_(p) {
     amount: round_(cash + bank), words: text_(p.words), cash: cash, bank: bank,
     bankName: bank ? text_(p.bankName, 'Bank name', true) : '',
     accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', note: text_(p.note)
+  };
+}
+
+function cleanStock_(s) {
+  var how = ['Start', 'Edited'].indexOf(s.how) >= 0 ? s.how : 'Auto';
+  var items = (s.items || []).map(function (i) {
+    var quantity = number_(i.quantity, 'Quantity');
+    var carton = i.unit === 'Cartons';
+    var perCarton = carton ? number_(i.perCarton, 'Pieces per carton') : '';
+    if (quantity <= 0) throw fail_('Quantity must be more than zero.');
+    if (carton && !perCarton) throw fail_('Enter how many pieces are in one carton.');
+    return {
+      kind: i.kind === 'Added' ? 'Added' : 'Sold', quantity: quantity, perCarton: perCarton,
+      unit: carton || i.unit === 'Sets' ? i.unit : 'Pieces', chalanNo: text_(i.chalanNo, 'Chalan no', true)
+    };
+  });
+  if (how === 'Auto' && !items.length) throw fail_('Enter what was added or sold.');
+  return {
+    id: id_(s.id), productId: id_(s.productId), date: date_(s.date), how: how,
+    before: how === 'Auto' ? round_(Number(s.before) || 0) : number_(s.before, 'Stock before'),
+    reason: how === 'Edited' ? text_(s.reason, 'A note about the change', true) : '',
+    counted: s.counted === 'Sets' ? 'Sets' : 'Pieces', items: items
   };
 }
 

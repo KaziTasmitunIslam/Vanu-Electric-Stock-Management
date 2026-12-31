@@ -15,6 +15,7 @@
   const find = (list, id) => list.find((r) => r.id === id);
   const NAMES = {
     settlements: () => "Completed deal",
+    stock: (r) => `Stock of ${Store.label(find(Store.data.catalog, r.productId))}, ${date(r.date)}`,
     bills: (r) => `Bill ${r.billNo}`,
     payments: (r) => `Payment of ${money(Store.paidOf(r))}, ${date(r.date)}`,
     chalans: (r) => `Chalan ${r.chalanNo}`,

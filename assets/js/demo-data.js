@@ -38,6 +38,16 @@ window.VANU_DEMO = function () {
       { id: "demo-v3", companyId: "demo-w2", date: "2025-11-20", amount: 275000, cash: 0, bank: 275000,
         bankName: "Islami Bank Bangladesh", accountNo: "", chequeNo: "0000789", note: "" }
     ],
+    stock: [
+      { id: "demo-k1", productId: "demo-i1", date: "2026-12-20", before: 100, how: "Start", reason: "", counted: "Pieces", items: [
+        { kind: "Added", quantity: 4, unit: "Cartons", perCarton: 30, chalanNo: "F-210" }, { kind: "Sold", quantity: 25, unit: "Pieces", perCarton: 0, chalanNo: "2309" }] },
+      { id: "demo-k2", productId: "demo-i1", date: "2026-12-24", before: 195, how: "Auto", reason: "", counted: "Pieces", items: [
+        { kind: "Sold", quantity: 15, unit: "Pieces", perCarton: 0, chalanNo: "2337" }, { kind: "Sold", quantity: 20, unit: "Pieces", perCarton: 0, chalanNo: "2341" }] },
+      { id: "demo-k3", productId: "demo-i1", date: "2026-12-28", before: 158, how: "Edited", reason: "2 fans were broken", counted: "Pieces", items: [
+        { kind: "Added", quantity: 30, unit: "Pieces", perCarton: 0, chalanNo: "F-222" }] },
+      { id: "demo-k4", productId: "demo-i4", date: "2026-12-15", before: 6, how: "Start", reason: "", counted: "Pieces", items: [
+        { kind: "Sold", quantity: 6, unit: "Pieces", perCarton: 0, chalanNo: "2344" }] }
+    ],
     payees: [
       { id: "demo-n1", name: "Sample Van Driver", kind: "Other", phone: "01700-000021", address: "" },
       { id: "demo-n2", name: "Mitali Electronics", kind: "Client", phone: "01700-000002", address: "Sample address 2" },
