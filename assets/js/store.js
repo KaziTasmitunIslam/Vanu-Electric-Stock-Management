@@ -408,7 +408,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 18);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 19);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -460,7 +460,7 @@
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
       const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
-      const needs = goods.length ? 18 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

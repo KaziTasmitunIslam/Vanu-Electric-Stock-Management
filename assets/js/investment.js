@@ -18,13 +18,14 @@
     const entries = Store.data.investments.filter((i) => i.companyId === c.id);
     const total = (kind) => Store.sum(entries.filter((i) => i.kind === kind), (i) => i.amount);
     const moneyIn = entries.filter((i) => i.kind === "Invested");
-    const [amount, returned, cashback] = ["Invested", "Returned", "Cashback"].map(total);
-    // Products given have no amount, so they do not change the totals.
+    const [paid, returned, cashback] = ["Invested", "Returned", "Cashback"].map(total);
     const goods = Store.data.goods.filter((g) => g.companyId === c.id);
+    const inGoods = Store.sum(goods, (g) => g.amount || 0);
+    const amount = Store.round(paid + inGoods);
     const newest = (list) => list.sort((a, b) => b.date.localeCompare(a.date));
 
     return {
-      ...c, entries: newest([...entries, ...goods]), payments: newest([...moneyIn, ...goods]), goods, amount, returned, cashback, net: Store.round(amount - returned - cashback),
+      ...c, entries: newest([...entries, ...goods]), payments: newest([...moneyIn, ...goods]), goods, inGoods, amount, returned, cashback, net: Store.round(amount - returned - cashback),
       cash: Store.sum(moneyIn, (i) => i.cash), bank: Store.sum(moneyIn, (i) => i.bank)
     };
   });
@@ -80,11 +81,12 @@
       }).join("")}</tbody></table>`;
   }
 
-  const figures = (label, amount, cash, bank, count = "") => `<dl class="figures ${count ? "" : "three"}">
+  const figures = (label, amount, cash, bank, goods, count = "") => `<dl class="figures ${["three", "", "five"][Boolean(count) + Boolean(goods)]}">
       <div class="lead"><dt>${label}</dt><dd>${money(amount)}</dd><dd class="aside">${inWords(amount)}</dd></div>
       ${count}
       <div><dt>Paid by cash</dt><dd>${money(cash)}</dd></div>
       <div><dt>Paid by bank</dt><dd>${money(bank)}</dd></div>
+      ${goods ? `<div><dt>Paid by product</dt><dd>${money(goods)}</dd></div>` : ""}
 
     </dl>`;
 
@@ -105,7 +107,7 @@
         <div class="actions">${button("New company", "company", { year: now === ALL ? "" : now }, "primary")}</div></div>
       ${years().length ? `<div class="tabs kinds" role="group" aria-label="Investment for year">${[...years(), ALL].map((y) =>
         `<button type="button" data-invest-year="${esc(y)}" aria-pressed="${y === now}">${y === ALL ? "All years" : esc(y)}</button>`).join("")}</div>` : ""}
-      ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, total("amount"), total("cash"), total("bank"),
+      ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, total("amount"), total("cash"), total("bank"), total("inGoods"),
         `<div><dt>Companies</dt><dd>${num(new Set(list.map((c) => Store.key(c.name))).size)}</dd></div>`)}
       ${backFigures(total("returned"), total("cashback"), total("net"))}
       <section class="panel">
@@ -135,7 +137,7 @@
           button("Add contract", "company", { company: c.id, year: c.year }, c.closed ? "primary" : "")}${
 
           c.closed ? "" : button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
-      ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, siblings.length
+      ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, c.inGoods, siblings.length
         ? `<div><dt>All contracts for ${esc(c.year)}</dt><dd>${money(Store.sum([c, ...siblings], (o) => o.amount))}</dd></div>` : "")}
       ${backFigures(c.returned, c.cashback, c.net)}
       <section class="panel"><div class="toolbar"><h2>${c.returned || c.cashback ? "Investments and money back" : "Investments"}</h2>${c.amount || c.goods.length ? button("Add money back", "moneyBack", { company: c.id }, "small") : ""}</div>
@@ -158,7 +160,7 @@
       <td class="who"><b>${date(g.date)}</b></td>
       <td class="given">Product<small>Bill ${esc(g.billNo)}</small>
         <ul>${g.items.map((i) => `<li>${esc(i.product)}</li>`).join("")}</ul></td>
-      <td class="n key">–</td>
+      <td class="n key">${g.amount ? `${money(g.amount)}<small>${inWords(g.amount)}</small>` : "–"}</td>
       <td class="act">${c.closed ? "" : button("Edit", "goods", { company: c.id, id: g.id }, "link")}</td></tr>`;
 
   document.addEventListener("click", (event) => {

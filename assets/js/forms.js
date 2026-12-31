@@ -1004,6 +1004,21 @@
       ${lines(old ? old.items : [], false, true)}
     </div>`;
 
+  const WORDS = "The amount in words shows here";
+  const amountField = (value) => field("total", "Amount", value, { number: true, required: true, wide: true, hint: WORDS });
+
+  function showWords(form) {
+    const input = form.elements.total;
+    const total = readNumber(input.value);
+    $("small", input.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : WORDS);
+  }
+
+  function readTotal(form) {
+    const total = amount(form.elements.total, "Amount");
+    if (total <= 0) throw new Problem("Enter the amount.", form.elements.total);
+    return total;
+  }
+
   function liveGoods(form, companyId, id) {
     const typed = form.elements.billNo.value.trim();
     const twin = typed && Store.data.goods.some((g) => g.id !== id && g.companyId === companyId && Store.key(g.billNo) === Store.key(typed));
@@ -1012,10 +1027,11 @@
 
   function saveGoods(form, companyId, id, old) {
     const day = text(form, "date", "Date");
+    const total = readTotal(form);
     const billNo = text(form, "billNo", "Bill no");
     const items = readItems(form);
     return {
-      records: { goods: [{ id, companyId, date: day, billNo, items }] },
+      records: { goods: [{ id, companyId, date: day, billNo, amount: total, words: inWords(total), items }] },
       knownItems: old ? old.items : [], go: window.Investment.linkTo(companyId)
     };
   }
@@ -1031,10 +1047,14 @@
       submit: "Save investment",
       body: `
         ${field("date", "Date", old.date, { type: "date", required: true, wide: true })}
+        ${amountField(old.amount || "")}
         ${goodsFields(old)}`,
       onRemove: { type: "goods", id },
       removeText: `Delete the products given to ${owner.name} on bill ${old.billNo}?`,
-      live: (form) => liveGoods(form, companyId, id),
+      live(form) {
+        showWords(form);
+        return liveGoods(form, companyId, id);
+      },
       save: (form) => saveGoods(form, companyId, id, old)
     });
   }
@@ -1062,7 +1082,7 @@
           ${kind("Returned", "Money returned", "Some of the investment came back")}
           ${kind("Cashback", "Cashback", "Given after paying the full amount")}</fieldset>` : ""}
         ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
-        ${field("total", "Amount", old ? old.amount : "", { number: true, required: true, wide: true, hint: "The amount in words shows here" })}
+        ${amountField(old ? old.amount : "")}
         ${paidBy(old || undefined, back ? "Received by" : "Paid by", withGoods)}
         ${withGoods ? goodsFields() : ""}`,
       onRemove: old && { type: "investments", id },
@@ -1078,12 +1098,10 @@
         const f = form.elements;
         const total = readNumber(f.total.value);
         const paid = livePaid(form);
-        if (withGoods) {
-          $("[data-goods]", form).hidden = !isGoods(f);
-          f.total.parentElement.hidden = isGoods(f);
-        }
+        showWords(form);
+        if (withGoods) $("[data-goods]", form).hidden = !isGoods(f);
         if (isGoods(f)) return liveGoods(form, companyId);
-        $("small", f.total.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : "The amount in words shows here");
+
         // The separate amounts are only needed when cash and bank are used together.
         $("[data-cash]", form).hidden = !both(f);
         f.bank.parentElement.hidden = !both(f);
@@ -1101,8 +1119,7 @@
         if (isGoods(f)) return saveGoods(form, companyId, recordId);
         if (withGoods && !f.byCash.checked && !f.byBank.checked) throw new Problem("Choose cash, bank or product.", f.byCash);
         const day = text(form, "date", "Date");
-        const total = amount(f.total, "Amount");
-        if (total <= 0) throw new Problem("Enter the amount.", f.total);
+        const total = readTotal(form);
         if (!both(f)) [f.cash, f.bank].forEach((input) => { input.value = total; });
         const paid = readPayment(form);
         if (Store.round(paid.cash + paid.bank) !== total) {
