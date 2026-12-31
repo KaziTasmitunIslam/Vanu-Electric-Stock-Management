@@ -15,9 +15,8 @@ window.VANU_DEMO = function () {
       { id: "demo-w2", year: "2026", name: "Sample Cable Works", owner: "", phone: "", address: "", closed: "2026-10-31" }
     ],
     goods: [
-      { id: "demo-g1", companyId: "demo-w1", date: "2026-12-05", billNo: "5021", amount: 36000, words: "", items: [
-        { ...item("Ceiling fan 56 inch", 1), unit: "Cartons", perCarton: 30 }, item("Table fan 16 inch", 5)] },
-      { id: "demo-g2", companyId: "demo-w4", date: "2026-12-18", billNo: "5030", amount: 0, words: "", items: [item("Water pump motor 1 HP", 2)] }
+      { id: "demo-g1", companyId: "demo-w1", date: "2026-12-05", billNo: "5021", items: [{ product: "Ceiling fan 56 inch" }, { product: "Table fan 16 inch" }] },
+      { id: "demo-g2", companyId: "demo-w4", date: "2026-12-18", billNo: "5030", items: [{ product: "Water pump motor 1 HP" }] }
     ],
     investments: [
       { id: "demo-v5", companyId: "demo-w1", date: "2026-11-15", amount: 50000, cash: 50000, bank: 0, kind: "Returned",

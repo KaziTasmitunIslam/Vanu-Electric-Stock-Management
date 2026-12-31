@@ -97,8 +97,8 @@
     $(".l-pieces-total", row).textContent = total ? `= ${num(total)} pieces` : "";
   }
 
-  // Bills have no rates or amounts, only products and quantities.
-  const lines = (items, priced) => `<fieldset class="lines wide ${priced ? "" : "unpriced"}">
+  // Bills have no rates or amounts, only products and quantities. "names" keeps the product name only.
+  const lines = (items, priced, names = false) => `<fieldset class="lines wide ${priced ? "" : "unpriced"} ${names ? "names" : ""}">
       <legend>Products</legend>
       <div class="line line-head" aria-hidden="true"><span>Product</span><span>Quantity</span><span>Unit</span><span>Rate</span><span>Amount</span><span></span></div>
       <div class="line-rows">${(items.length ? items : [{}]).map(line).join("")}</div>
@@ -159,11 +159,16 @@
 
   function readItems(form) {
     const priced = !$(".lines", form).classList.contains("unpriced");
+    const names = $(".lines", form).classList.contains("names");
     const items = [];
     for (const row of $$(".line-rows .line", form)) {
       const [product, pieces, rate, per] = $$("input", row);
       if (![product, pieces, rate].some((i) => i.value.trim())) continue;
       if (!product.value.trim()) throw new Problem("Enter the product name.", product);
+      if (names) {
+        items.push({ product: product.value.trim() });
+        continue;
+      }
       const count = amount(pieces, "Quantity");
       if (count <= 0) throw new Problem(`Enter the quantity for ${product.value.trim()}.`, pieces);
       const unit = $(".l-unit", row).value;
@@ -996,30 +1001,21 @@
 
   const goodsFields = (old) => `<div class="pair wide" data-goods>
       <div class="wide">${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}</div>
-      ${lines(old ? old.items : [], false)}
+      ${lines(old ? old.items : [], false, true)}
     </div>`;
 
-  function showWords(form, empty) {
-    const input = form.elements.total;
-    const total = readNumber(input.value);
-    $("small", input.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : empty);
-  }
-
   function liveGoods(form, companyId, id) {
-    showWords(form, "Leave empty if there is no amount");
     const typed = form.elements.billNo.value.trim();
     const twin = typed && Store.data.goods.some((g) => g.id !== id && g.companyId === companyId && Store.key(g.billNo) === Store.key(typed));
-    return `<dl><div><dt>Total quantity</dt><dd>${draftQuantity(form)}</dd></div></dl>
-      ${twin ? `<ul class="warnings"><li>Bill ${esc(typed)} is already here for this company.</li></ul>` : ""}`;
+    return twin ? `<ul class="warnings"><li>Bill ${esc(typed)} is already here for this company.</li></ul>` : "";
   }
 
   function saveGoods(form, companyId, id, old) {
     const day = text(form, "date", "Date");
-    const total = amount(form.elements.total, "Amount");
     const billNo = text(form, "billNo", "Bill no");
     const items = readItems(form);
     return {
-      records: { goods: [{ id, companyId, date: day, billNo, amount: total, words: inWords(total), items }] },
+      records: { goods: [{ id, companyId, date: day, billNo, items }] },
       knownItems: old ? old.items : [], go: window.Investment.linkTo(companyId)
     };
   }
@@ -1035,7 +1031,6 @@
       submit: "Save investment",
       body: `
         ${field("date", "Date", old.date, { type: "date", required: true, wide: true })}
-        ${field("total", "Amount", old.amount || "", { number: true, wide: true, hint: " " })}
         ${goodsFields(old)}`,
       onRemove: { type: "goods", id },
       removeText: `Delete the products given to ${owner.name} on bill ${old.billNo}?`,
@@ -1067,7 +1062,7 @@
           ${kind("Returned", "Money returned", "Some of the investment came back")}
           ${kind("Cashback", "Cashback", "Given after paying the full amount")}</fieldset>` : ""}
         ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
-        ${field("total", "Amount", old ? old.amount : "", { number: true, required: !withGoods, wide: true, hint: "The amount in words shows here" })}
+        ${field("total", "Amount", old ? old.amount : "", { number: true, required: true, wide: true, hint: "The amount in words shows here" })}
         ${paidBy(old || undefined, back ? "Received by" : "Paid by", withGoods)}
         ${withGoods ? goodsFields() : ""}`,
       onRemove: old && { type: "investments", id },
@@ -1085,10 +1080,10 @@
         const paid = livePaid(form);
         if (withGoods) {
           $("[data-goods]", form).hidden = !isGoods(f);
-          $("i", f.total.parentElement).hidden = !isGoods(f); // the word "optional"
+          f.total.parentElement.hidden = isGoods(f);
         }
         if (isGoods(f)) return liveGoods(form, companyId);
-        showWords(form, "The amount in words shows here");
+        $("small", f.total.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : "The amount in words shows here");
         // The separate amounts are only needed when cash and bank are used together.
         $("[data-cash]", form).hidden = !both(f);
         f.bank.parentElement.hidden = !both(f);

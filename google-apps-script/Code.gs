@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 17; // the website checks this to know what the script can store
+var VERSION = 18; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -111,15 +111,14 @@ var TABLES = {
     autoCreate: true,
     added: { companyId: '', contract: '', kind: '' }
   },
-  // Products given to those companies, one row per product. The amount is optional, and on the first row only.
+  // Products given to those companies, one row per product.
   goods: {
     sheet: 'Investment Products',
     cols: {
       id: 'Entry ID', year: 'For Year', company: 'Company', contract: 'Contract', date: 'Date', billNo: 'Bill No',
-      product: 'Product', pieces: 'Quantity', unit: 'Unit', perCarton: 'Pieces per Carton', amount: 'Amount',
-      words: 'In Words', companyId: 'Company ID'
+      product: 'Product', companyId: 'Company ID'
     },
-    nums: ['pieces', 'perCarton', 'amount'],
+    nums: [],
     autoCreate: true
   }
 };
@@ -424,7 +423,7 @@ function readAll_() {
     charges: rows_('charges'),
     companies: rows_('companies'),
     investments: rows_('investments'),
-    goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words'])
+    goods: grouped_('goods', ['companyId', 'date', 'billNo'])
   };
 }
 
@@ -507,8 +506,8 @@ function save_(records) {
   });
   goods.forEach(function (g) {
     var company = companyById[g.companyId];
-    put_('goods', g.id, g.items.map(function (item, i) {
-      return merge_(g, item, { company: company.name, year: company.year, contract: company.contract }, i ? { amount: '', words: '' } : {});
+    put_('goods', g.id, g.items.map(function (item) {
+      return merge_(g, item, { company: company.name, year: company.year, contract: company.contract });
     }));
   });
   refreshTotals_();
@@ -739,9 +738,10 @@ function cleanInvestment_(i) {
 }
 
 function cleanGoods_(g) {
+  if (!Array.isArray(g.items) || !g.items.length) throw fail_('Add at least one product.');
   return {
     id: id_(g.id), companyId: id_(g.companyId), date: date_(g.date), billNo: text_(g.billNo, 'Bill no', true),
-    amount: number_(g.amount, 'Amount'), words: text_(g.words), items: items_(g.items)
+    items: g.items.map(function (item) { return { product: text_(item.product, 'Product', true) }; })
   };
 }
 
