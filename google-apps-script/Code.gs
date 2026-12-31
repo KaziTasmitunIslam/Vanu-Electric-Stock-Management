@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 19; // the website checks this to know what the script can store
+var VERSION = 20; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -89,6 +89,13 @@ var TABLES = {
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true
   },
+  // The website's Company section: every company once, with its details.
+  firms: {
+    sheet: 'Companies',
+    cols: { id: 'Company ID', name: 'Company', owner: 'Owner Name', phone: 'Number', address: 'Address', note: 'Note' },
+    nums: [],
+    autoCreate: true
+  },
   // A company you invest in, for one year and one contract. Another year or contract is another row.
   // Contract is empty when there is one agreement for the whole year.
   companies: {
@@ -112,15 +119,16 @@ var TABLES = {
     added: { companyId: '', contract: '', kind: '' }
   },
   // Products given to those companies, one row per product. The amount is for the whole bill, on its first row only.
+  // When a client paid the company directly, "Client" has the name and there is one row without a product.
   goods: {
     sheet: 'Investment Products',
     cols: {
       id: 'Entry ID', year: 'For Year', company: 'Company', contract: 'Contract', date: 'Date', billNo: 'Bill No',
-      product: 'Product', amount: 'Amount', words: 'In Words', companyId: 'Company ID'
+      product: 'Product', amount: 'Amount', words: 'In Words', companyId: 'Company ID', client: 'Client'
     },
     nums: ['amount'],
     autoCreate: true,
-    added: { amount: '', words: '' }
+    added: { amount: '', words: '', client: '' }
   }
 };
 
@@ -406,8 +414,26 @@ function adoptInvestments_() {
   });
 }
 
+/** Once, fills the Companies tab with the companies that already have investments. The newest details are used. */
+function adoptCompanies_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('COMPANIES_COPIED')) return;
+  function same(c) { return c.name.trim().replace(/\s+/g, ' ').toLowerCase(); }
+  var known = {};
+  rows_('firms').forEach(function (f) { known[same(f)] = true; });
+  var found = {};
+  rows_('companies').sort(function (a, b) { return b.year.localeCompare(a.year); }).forEach(function (c) {
+    if (!same(c) || known[same(c)]) return;
+    var firm = found[same(c)] = found[same(c)] || { id: Utilities.getUuid(), name: c.name, note: '' };
+    ['owner', 'phone', 'address'].forEach(function (k) { firm[k] = firm[k] || c[k]; });
+  });
+  Object.keys(found).forEach(function (k) { put_('firms', found[k].id, [found[k]]); });
+  props.setProperties({ COMPANIES_COPIED: 'yes' });
+}
+
 function readAll_() {
   adoptInvestments_();
+  adoptCompanies_();
   return {
     version: VERSION,
     clients: rows_('clients'),
@@ -422,9 +448,10 @@ function readAll_() {
     chalans: grouped_('chalans', ['clientId', 'billId', 'chalanNo', 'date', 'note']),
     settlements: rows_('settlements'),
     charges: rows_('charges'),
+    firms: rows_('firms'),
     companies: rows_('companies'),
     investments: rows_('investments'),
-    goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words'])
+    goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words', 'client'])
   };
 }
 
@@ -441,6 +468,7 @@ function save_(records) {
   var settlements = (records.settlements || []).map(cleanSettlement_);
   var charges = (records.charges || []).map(cleanCharge_); // allowed on a completed deal too
 
+  var firms = (records.firms || []).map(cleanFirm_);
   // Investments belong to a company, not to a client.
   var companies = (records.companies || []).map(cleanCompany_);
   var investments = (records.investments || []).map(cleanInvestment_);
@@ -493,6 +521,7 @@ function save_(records) {
   chalans.forEach(function (c) { put_('chalans', c.id, lines(c)); });
   settlements.forEach(function (s) { put_('settlements', s.id, [merge_(s, names(s), s.billId ? {} : { billNo: s.billNo })]); });
   charges.forEach(function (c) { put_('charges', c.id, [merge_(c, names(c))]); });
+  firms.forEach(function (f) { put_('firms', f.id, [f]); });
   companies.forEach(function (c) {
     put_('companies', c.id, [c]);
     ['investments', 'goods'].forEach(function (key) {
@@ -507,7 +536,7 @@ function save_(records) {
   });
   goods.forEach(function (g) {
     var company = companyById[g.companyId];
-    put_('goods', g.id, g.items.map(function (item, i) {
+    put_('goods', g.id, (g.client ? [{}] : g.items).map(function (item, i) {
       return merge_(g, item, { company: company.name, year: company.year, contract: company.contract }, i ? { amount: '', words: '' } : {});
     }));
   });
@@ -716,6 +745,13 @@ function cleanSettlement_(s) {
   };
 }
 
+function cleanFirm_(f) {
+  return {
+    id: id_(f.id), name: text_(f.name, 'Company name', true), owner: text_(f.owner), phone: text_(f.phone),
+    address: text_(f.address), note: text_(f.note)
+  };
+}
+
 function cleanCompany_(c) {
   if (!/^\d{4}$/.test(String(c.year || ''))) throw fail_('Choose the year.');
   return {
@@ -739,13 +775,14 @@ function cleanInvestment_(i) {
 }
 
 function cleanGoods_(g) {
-  if (!Array.isArray(g.items) || !g.items.length) throw fail_('Add at least one product.');
+  var client = text_(g.client);
+  if (!client && (!Array.isArray(g.items) || !g.items.length)) throw fail_('Add at least one product.');
   var amount = number_(g.amount, 'Amount');
   if (amount <= 0) throw fail_('Enter the amount.');
   return {
     id: id_(g.id), companyId: id_(g.companyId), date: date_(g.date), billNo: text_(g.billNo, 'Bill no', true),
-    amount: amount, words: text_(g.words),
-    items: g.items.map(function (item) { return { product: text_(item.product, 'Product', true) }; })
+    amount: amount, words: text_(g.words), client: client,
+    items: client ? [] : g.items.map(function (item) { return { product: text_(item.product, 'Product', true) }; })
   };
 }
 

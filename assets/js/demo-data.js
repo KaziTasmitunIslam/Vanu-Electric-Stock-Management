@@ -8,6 +8,11 @@ window.VANU_DEMO = function () {
     ({ id, clientId, billId, chalanNo, date, note: "", items });
 
   return {
+    firms: [
+      { id: "demo-f1", name: "Sample Fan Industries", owner: "Sample owner", phone: "01700-000011", address: "Sample address 11", note: "" },
+      { id: "demo-f2", name: "Sample Motor House", owner: "", phone: "", address: "", note: "" },
+      { id: "demo-f3", name: "Sample Cable Works", owner: "", phone: "", address: "", note: "" }
+    ],
     companies: [
       { id: "demo-w1", year: "2027", name: "Sample Fan Industries", owner: "Sample owner", phone: "01700-000011", address: "Sample address 11", note: "Half before June, the rest before the season" },
       { id: "demo-w3", year: "2027", name: "Sample Motor House", owner: "", phone: "", address: "", note: "Motors only", contract: "A-1", closed: "2026-12-10" },
@@ -16,7 +21,8 @@ window.VANU_DEMO = function () {
     ],
     goods: [
       { id: "demo-g1", companyId: "demo-w1", date: "2026-12-05", billNo: "5021", amount: 36000, items: [{ product: "Ceiling fan 56 inch" }, { product: "Table fan 16 inch" }] },
-      { id: "demo-g2", companyId: "demo-w4", date: "2026-12-18", billNo: "5030", amount: 24000, items: [{ product: "Water pump motor 1 HP" }] }
+      { id: "demo-g2", companyId: "demo-w4", date: "2026-12-18", billNo: "5030", amount: 24000, items: [{ product: "Water pump motor 1 HP" }] },
+      { id: "demo-g3", companyId: "demo-w1", date: "2026-12-20", billNo: "5042", amount: 45000, client: "Rahman Traders", items: [] }
     ],
     investments: [
       { id: "demo-v5", companyId: "demo-w1", date: "2026-11-15", amount: 50000, cash: 50000, bank: 0, kind: "Returned",

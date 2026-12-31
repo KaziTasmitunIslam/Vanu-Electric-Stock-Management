@@ -59,6 +59,7 @@ password and no client data in it. Never write the password in any of these file
 | A client needs an invoice | **Bills**, open the bill, then **Print invoice**. Choose "Save as PDF" to send it |
 | You invest in a company | **Investment**, then **New company** with the year it is for. Inside the company, press **Add investment** for each payment |
 | You give a company products instead of money | **Investment**, open the company, then **Add investment** and tick **Product**. Enter the amount, bill no and product names |
+| A client pays a company directly | **Investment**, open the company, then **Add investment** and tick **Client**. Enter the amount, bill no and client name. This does not change the client's account in Due delivery |
 | A company gives money back | **Investment**, open the company, then **Add money back**. Choose **Money returned** or **Cashback**. This also works on a closed contract |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
@@ -92,8 +93,10 @@ A completed deal moves to **Completed deals** at the bottom of the client's page
 **Investment** lists the companies by the year the money is for. For another year, add the company again with that year. Each year has its own note and its own investments. If a company has several contracts in one year, fill in **Contract**, or press **Add contract** on its page. Each contract then has its own note and investments. A new contract can start while another is still running. Press **Mark as closed** when one is complete. It moves from **Running** to **Closed** and cannot be changed until you press **Open again**. The amount is also written in words. It is
 separate from sales and advances, and is saved in the **Investment Companies**, **Investments** and **Investment Products** tabs.
 
-**Clients** keeps each company with an optional contact name, number and address. **Catalog** keeps each product
-with its size. The forms suggest what is saved there. If you type something new, the website asks whether to save it.
+**Company** keeps the companies you invest in, with owner, number, address and a note, in the **Companies** tab. A change
+there also changes the company in Investment. **Clients** keeps each client with an optional contact name, number and
+address. **Catalog** keeps each product with its size. The forms suggest what is saved there. Every time a form is saved,
+the website checks its client, company and products, and asks about any that are not saved yet.
 A client you choose not to save still has an account in Due delivery.
 
 ## Good to know

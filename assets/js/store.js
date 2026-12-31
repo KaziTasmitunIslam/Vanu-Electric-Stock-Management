@@ -4,7 +4,7 @@
 
   const API_URL = (window.VANU_CONFIG.API_URL || "").trim();
   const TOKEN_KEY = "vanu-electric-token";
-  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [], charges: [], companies: [], investments: [], goods: [] };
+  const EMPTY = { clients: [], catalog: [], bills: [], payments: [], chalans: [], settlements: [], charges: [], firms: [], companies: [], investments: [], goods: [] };
 
   const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const sum = (list, pick) => round(list.reduce((total, x) => total + pick(x), 0));
@@ -408,7 +408,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 19);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 20);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -416,7 +416,7 @@
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
       const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
       const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
-      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: (data.investments || []).map((i) => ({ ...i, kind: i.kind || "Invested" })), goods: data.goods || [] };
+      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], firms: [...(data.firms || [])].sort((a, b) => a.name.localeCompare(b.name)), companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: (data.investments || []).map((i) => ({ ...i, kind: i.kind || "Invested" })), goods: data.goods || [] };
       Store.data = data;
       Store.clients = buildClients(data);
     },
@@ -456,11 +456,11 @@
 
     // Both return at once. "name" is shown in the saving list. They throw when the change is not possible.
     save(records, name) {
-      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], companies = [], investments = [], goods = [] } = records;
+      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], firms = [], companies = [], investments = [], goods = [] } = records;
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
       const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
-      const needs = goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = firms.length || goods.some((g) => g.client) ? 20 : goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");
@@ -486,6 +486,9 @@
 
     client: (id) => Store.clients.find((c) => c.id === id),
     clientByName: (name) => Store.clients.find((c) => key(c.name) === key(name)),
+
+    firm: (id) => Store.data.firms.find((f) => f.id === id),
+    firmByName: (name) => Store.data.firms.find((f) => key(f.name) === key(name)),
 
     product: (id) => Store.data.catalog.find((p) => p.id === id),
     productByLabel: (text) => Store.data.catalog.find((p) => key(label(p)) === key(text))

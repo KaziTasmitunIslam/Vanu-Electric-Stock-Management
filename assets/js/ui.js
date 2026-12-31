@@ -108,16 +108,19 @@
 
   // Asks what to do with a new client and new products typed in a form.
   // Resolves to null for "Back", else to { saveClient, products: [{ typed, save, name, size }] }.
-  function askNew(client, products) {
+  // "products" are { typed, fixed }. A fixed name is already on a saved bill or chalan, so it cannot be changed here.
+  function askNew({ client, company, products }) {
     const dialog = $("#ask-dialog");
     dialog.classList.add("ask-new");
     dialog.innerHTML = `<form novalidate>
       <h2 id="ask-text">Save the new details?</h2>
-      ${client ? `<section><p>New client: <b>${esc(client)}</b></p>
+      ${company ? `<section><p>Company not saved yet: <b>${esc(company)}</b></p>
+        <label class="check"><input type="checkbox" name="saveCompany" checked> Save to Company</label></section>` : ""}
+      ${client ? `<section><p>Client not saved yet: <b>${esc(client)}</b></p>
         <label class="check"><input type="checkbox" name="saveClient" checked> Save to Clients</label></section>` : ""}
-      ${products.map((typed, i) => `<section data-new="${i}"><p>New product: <b>${esc(typed)}</b></p>
+      ${products.map(({ typed, fixed }, i) => `<section data-new="${i}"><p>Product not saved yet: <b>${esc(typed)}</b></p>
         <label class="check"><input type="checkbox" class="n-save" checked> Save to Catalog</label>
-        <div class="pair">
+        <div class="pair" ${fixed ? "hidden" : ""}>
           <label class="field"><span>Product name</span><input class="n-name" autocomplete="off" value="${esc(typed)}"></label>
           <label class="field"><span>Size <i>optional</i></span><input class="n-size" autocomplete="off"></label>
         </div></section>`).join("")}
@@ -129,7 +132,7 @@
       </div></form>`;
     const form = $("form", dialog);
     form.addEventListener("change", () => $$("[data-new]", form).forEach((row) => {
-      $(".pair", row).hidden = !$(".n-save", row).checked;
+      $(".pair", row).hidden = products[row.dataset.new].fixed || !$(".n-save", row).checked;
     }));
     dialog.showModal();
     return new Promise((resolve) => {
@@ -139,7 +142,7 @@
       form.onsubmit = (event) => {
         event.preventDefault();
         const rows = $$("[data-new]", form).map((row, i) => ({
-          typed: products[i], save: $(".n-save", row).checked,
+          typed: products[i].typed, save: $(".n-save", row).checked,
           name: $(".n-name", row).value.trim(), size: $(".n-size", row).value.trim()
         }));
         const blank = rows.findIndex((r) => r.save && !r.name);
@@ -149,7 +152,8 @@
           $(".n-name", $(`[data-new="${blank}"]`, form)).focus();
           return;
         }
-        answer({ saveClient: Boolean(client) && form.elements.saveClient.checked, products: rows });
+        const ticked = (name) => Boolean(form.elements[name] && form.elements[name].checked);
+        answer({ saveClient: ticked("saveClient"), saveCompany: ticked("saveCompany"), products: rows });
       };
     });
   }

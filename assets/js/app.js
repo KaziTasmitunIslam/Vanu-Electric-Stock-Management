@@ -7,7 +7,7 @@
   const view = $("#view");
 
   const list = { kind: "advance", filter: "due", bills: "open" };
-  const search = { "due-delivery": "", bills: "", investment: "", clients: "", catalog: "" };
+  const search = { "due-delivery": "", bills: "", investment: "", company: "", clients: "", catalog: "" };
   let state = "loading"; // loading, ready or failed
   let failure = "";
   let updating = false; // a newer copy is on its way
@@ -157,7 +157,7 @@
       </section>`;
   }
 
-  /* ---------- Clients and Catalog sections ---------- */
+  /* ---------- Company, Clients and Catalog sections ---------- */
 
   const matches = (section, values) => {
     const words = Store.key(search[section]);
@@ -176,6 +176,23 @@
         <td data-label="Address">${esc(c.address) || "–"}</td>
         <td class="act">${button("New advance", "advance", { client: c.id }, "small")}
           ${button("Edit", "client", { client: c.id }, "small")}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  function firmRows() {
+    const all = Store.data.firms;
+    const found = all.filter((f) => matches("company", [f.name, f.owner, f.phone, f.address, f.note]));
+    if (!found.length) return `<p class="empty">${all.length ? "No company matches your search." : "No companies saved yet. Add one with New company."}</p>`;
+    // The years and contracts of a company in Investment, the newest first.
+    const years = (f) => Store.data.companies.filter((c) => Store.key(c.name) === Store.key(f.name))
+      .sort((a, b) => b.year.localeCompare(a.year) || a.contract.localeCompare(b.contract, undefined, { numeric: true }))
+      .map((c) => `<a href="${window.Investment.linkTo(c.id)}">${esc(c.year)}${c.contract ? ` (${esc(c.contract)})` : ""}</a>`).join(", ");
+    return `<table class="directory">
+      <thead><tr><th>Company name</th><th>Owner name</th><th>Number</th><th>Address</th><th>Investment</th><th><span class="sr">Action</span></th></tr></thead>
+      <tbody>${found.map((f) => `<tr>
+        <td class="who"><b>${esc(f.name)}</b>${f.note ? `<small>${esc(f.note)}</small>` : ""}</td>
+        <td data-label="Owner">${esc(f.owner) || "–"}</td><td data-label="Number">${esc(f.phone) || "–"}</td>
+        <td data-label="Address">${esc(f.address) || "–"}</td><td data-label="Investment">${years(f) || "–"}</td>
+        <td class="act">${button("Edit", "firm", { id: f.id }, "small")}</td></tr>`).join("")}</tbody></table>`;
   }
 
   function catalogRows() {
@@ -335,6 +352,10 @@
   const clientsView = () => directoryView("clients", "Clients",
     plural(Store.clients.filter((c) => c.listed === "Yes").length, "saved client"),
     button("New client", "client", {}, "primary"), "Search name, number or address", clientRows());
+
+  const firmsView = () => directoryView("company", "Company",
+    `${num(Store.data.firms.length)} saved ${Store.data.firms.length === 1 ? "company" : "companies"}`,
+    button("New company", "firm", {}, "primary"), "Search name, number or address", firmRows());
 
   const catalogView = () => directoryView("catalog", "Catalog", plural(Store.data.catalog.length, "product"),
     button("New product", "product", {}, "primary"), "Search product or size", catalogRows());
@@ -503,7 +524,7 @@
       <button class="btn primary">Sign in</button>
     </form>`;
 
-  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", investment: "Investment", clients: "Clients", catalog: "Catalog" };
+  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", investment: "Investment", company: "Company", clients: "Clients", catalog: "Catalog" };
 
   const loadingView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1><p>Loading from Google Sheets…</p></div></div>
     <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
@@ -513,7 +534,7 @@
 
   /* ---------- Rendering ---------- */
 
-  const section = () => (location.hash.match(/^#\/(due-delivery|bills|investment|clients|catalog)\b/) || [])[1] || "home";
+  const section = () => (location.hash.match(/^#\/(due-delivery|bills|investment|company|clients|catalog)\b/) || [])[1] || "home";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
   const companyRoute = () => decodeURIComponent((location.hash.match(/^#\/investment\/([^/]+)/) || [])[1] || "");
@@ -543,6 +564,7 @@
       : section() === "home" ? window.Home.view()
       : section() === "investment" ? window.Investment.view(companyRoute(), search.investment)
       : section() === "bills" ? (invoice ? invoiceView(invoice) : billsView())
+      : section() === "company" ? firmsView()
       : section() === "clients" ? clientsView()
       : section() === "catalog" ? catalogView()
       : client ? clientView(client) : listView();
@@ -668,7 +690,7 @@
   document.addEventListener("input", (event) => {
     if (event.target.id !== "search") return;
     search[section()] = event.target.value;
-    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, investment: () => window.Investment.rows(search.investment), clients: clientRows, catalog: catalogRows }[section()]();
+    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, investment: () => window.Investment.rows(search.investment), company: firmRows, clients: clientRows, catalog: catalogRows }[section()]();
   });
 
   document.addEventListener("submit", async (event) => {

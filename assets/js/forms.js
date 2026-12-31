@@ -36,7 +36,7 @@
   const BANKS = window.VANU_BANKS;
   const OTHER = "Other bank";
 
-  function paidBy(payment = { cash: 0, bank: 0 }, legend = "Paid by", product = false) {
+  function paidBy(payment = { cash: 0, bank: 0 }, legend = "Paid by", others = false) {
     const name = payment.bankName || "";
     const listed = Object.values(BANKS).flat().includes(name);
     const chosen = listed ? name : name ? OTHER : "";
@@ -45,7 +45,8 @@
     return `<fieldset class="choice wide"><legend>${legend}</legend>
         <label><input type="checkbox" name="byCash" ${payment.cash || !payment.bank ? "checked" : ""}><span><b>Cash</b></span></label>
         <label><input type="checkbox" name="byBank" ${payment.bank ? "checked" : ""}><span><b>Bank</b></span></label>
-        ${product ? `<label><input type="checkbox" name="byGoods"><span><b>Product</b></span></label>` : ""}
+        ${others ? `<label><input type="checkbox" name="byGoods"><span><b>Product</b></span></label>
+        <label><input type="checkbox" name="byClient"><span><b>Client</b></span></label>` : ""}
       </fieldset>
       <div class="wide" data-cash>${field("cash", "Cash amount", payment.cash || "", { number: true, required: true })}</div>
       <div class="pair wide" data-bank>
@@ -207,7 +208,7 @@
     return quantity(Store.tally(items), Store.tally(items.map((i) => ({ ...i, pieces: 1 }))));
   };
 
-  /* ---------- New clients and products ---------- */
+  /* ---------- New clients, companies and products ---------- */
 
   // Fills the product suggestions: the catalog.
   function suggestProducts() {
@@ -220,15 +221,38 @@
     box.innerHTML = options;
   }
 
-  // Asks whether to save what is new, and adds the answers to the records. False means "go back".
-  // knownItems are products already on this bill or chalan, which are not asked about again.
-  async function settleNew(records, knownItems, ids) {
+  // The client in these records who is not in the Clients section, as a record that can be saved there.
+  function unsavedClient(records, ids) {
+    const added = (records.clients || [])[0];
+    if (added) return added;
+    const paid = (records.goods || []).find((g) => g.client);
+    const linked = ["bills", "payments", "chalans", "settlements", "charges"].flatMap((type) => records[type] || [])[0];
+    const known = paid ? Store.clientByName(paid.client) : linked && Store.client(linked.clientId);
+    if (paid && known) paid.client = known.name;
+    if (known) return known.listed === "Yes" ? null : Store.data.clients.find((c) => c.id === known.id);
+    if (!paid) return null;
+    ids.client = ids.client || Store.newId();
+    return { id: ids.client, name: paid.client, person: "", phone: "", address: "", note: "" };
+  }
+
+  // The company in these records that is not in the Company section. An older script cannot store it.
+  function unsavedCompany(records) {
+    if (Store.outdated) return null;
+    const inside = [...(records.investments || []), ...(records.goods || [])][0];
+    const entry = (records.companies || [])[0] || (inside && Store.data.companies.find((c) => c.id === inside.companyId));
+    return entry && !Store.firmByName(entry.name) ? entry : null;
+  }
+
+  // Asks whether to save what is not in Clients, Company or Catalog, and adds the answers to the records.
+  // False means "go back". knownItems are products already on this bill or chalan. Their names must stay as they
+  // are, or the bill and its chalans would no longer match. "settled" means no products were typed in this form.
+  async function settleNew({ records, knownItems = [], settled }, ids) {
     const known = new Set(knownItems.map((i) => Store.key(i.product)));
-    const lists = [...(records.bills || []), ...(records.chalans || []), ...(records.goods || [])].map((r) => r.items);
+    const lists = settled ? [] : [...(records.bills || []), ...(records.chalans || []), ...(records.goods || [])].map((r) => r.items);
     const fresh = new Map();
     lists.flat().forEach(({ product }) => {
       const k = Store.key(product);
-      if (!known.has(k) && !Store.productByLabel(product) && !fresh.has(k)) fresh.set(k, product);
+      if (!Store.productByLabel(product) && !fresh.has(k)) fresh.set(k, { typed: product, fixed: known.has(k) });
     });
     // A carton size typed for a catalog product that has none yet is kept in the catalog too.
     records.catalog = [];
@@ -238,12 +262,19 @@
       if (!item.perCarton || !saved || saved.perCarton || records.catalog.some((c) => c.id === saved.id)) return;
       records.catalog.push({ ...saved, perCarton: item.perCarton });
     });
-    const client = (records.clients || [])[0];
-    if (!client && !fresh.size) return true;
+    const client = unsavedClient(records, ids);
+    const company = unsavedCompany(records);
+    if (!client && !company && !fresh.size) return true;
 
-    const answer = await askNew(client && client.name, [...fresh.values()]);
+    const answer = await askNew({ client: client && client.name, company: company && company.name, products: [...fresh.values()] });
     if (!answer) return false;
-    if (client) client.listed = answer.saveClient ? "Yes" : "No";
+    if (client && (records.clients || []).includes(client)) client.listed = answer.saveClient ? "Yes" : "No";
+    else if (client && answer.saveClient) records.clients = [{ ...client, listed: "Yes" }];
+    if (company && answer.saveCompany) {
+      ids.firm = ids.firm || Store.newId();
+      const { name, owner, phone, address } = company;
+      records.firms = [{ id: ids.firm, name, owner, phone, address, note: "" }];
+    }
     answer.products.filter((p) => p.save).forEach((p) => {
       const written = Store.label(p);
       const added = records.catalog.some((c) => Store.key(Store.label(c)) === Store.key(written));
@@ -255,7 +286,7 @@
       }
       lists.flat().forEach((item) => { if (Store.key(item.product) === Store.key(p.typed)) item.product = written; });
     });
-    (records.bills || []).forEach((b) => checkUnique(b.items));
+    if (!settled) (records.bills || []).forEach((b) => checkUnique(b.items));
     return true;
   }
 
@@ -315,7 +346,7 @@
       let job;
       try {
         job = save(form);
-        if (!job.settled && !(await settleNew(job.records, job.knownItems || [], newIds))) return;
+        if (!job.own && !(await settleNew(job, newIds))) return;
       } catch (err) {
         if (!(err instanceof Problem)) throw err;
         error.textContent = err.message;
@@ -323,7 +354,7 @@
         if (err.input) err.input.focus();
         return;
       }
-      finish(() => Store.save(job.records, window.Saving.describe(job.records)), job.go);
+      finish(() => Store.save(job.records, window.Saving.describe(job.own || job.records)), job.go);
     });
     form.addEventListener("click", async (event) => {
       const target = event.target.closest("button");
@@ -352,13 +383,6 @@
     if (first) first.focus();
   }
 
-
-  function requireClient(form) {
-    const name = text(form, "client", "Client");
-    const client = Store.clientByName(name);
-    if (!client) throw new Problem(`No client is called "${name}". Choose one from the list, or use New advance.`, form.elements.client);
-    return client;
-  }
 
   const BILL_HINT = "Fill this in to see whether the bill is fully paid";
 
@@ -485,6 +509,7 @@
     const old = id ? Store.data.chalans.find((c) => c.id === id) : null;
     const fixed = clientId ? Store.client(clientId) : null;
     const recordId = id || Store.newId();
+    const newClientId = Store.newId();
 
     // With no bill named, start on the account that still has something to deliver.
     const pick = (client) => {
@@ -613,11 +638,13 @@
         </dl>${unrated ? `<p class="hint">You can save without a rate and set it later. Until then that product is not taken from the advance.</p>` : ""}`}${warnings.length ? `<ul class="warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
       },
       save(form) {
-        const client = fixed || requireClient(form);
+        const name = fixed ? "" : text(form, "client", "Client");
+        const existing = fixed || Store.clientByName(name);
+        const client = existing || { id: newClientId, name, person: "", phone: "", address: "", note: "" };
         const chosen = account(form);
         return {
           knownItems: [...(old ? old.items : []), ...(chosen ? chosen.items : [])],
-          records: { chalans: [{
+          records: { clients: existing ? [] : [client], chalans: [{
             id: recordId, clientId: client.id,
             // A chalan that is already on an open advance bill stays on it.
             billId: form.elements.billId.value || (old && !Store.accountId(old) ? old.billId : ""),
@@ -874,14 +901,15 @@
         const name = text(form, "name", "Company name");
         const twin = Store.clientByName(name);
         if (twin && twin.id !== recordId) throw new Problem("Another client already has this name.", form.elements.name);
-        return {
-          settled: true,
-          records: { clients: [{
-            id: recordId, name, person: text(form, "person"), phone: text(form, "phone"),
-            address: text(form, "address"), note: text(form, "note"),
-            listed: !old || form.elements.listed.checked ? "Yes" : "No"
-          }] }
-        };
+        const clients = [{
+          id: recordId, name, person: text(form, "person"), phone: text(form, "phone"),
+          address: text(form, "address"), note: text(form, "note"),
+          listed: !old || form.elements.listed.checked ? "Yes" : "No"
+        }];
+        // Payments this client made directly to a company carry the name, so they get the new one.
+        const goods = !old || old.name === name ? [] : Store.data.goods
+          .filter((g) => g.client && Store.key(g.client) === Store.key(old.name)).map((g) => ({ ...g, client: name }));
+        return { own: { clients }, records: { clients, goods } };
       }
     });
   }
@@ -903,7 +931,42 @@
         const record = { id: recordId, name: text(form, "name", "Product name"), size: text(form, "size"), perCarton: amount(form.elements.perCarton, "Pieces in one carton") };
         const twin = Store.productByLabel(Store.label(record));
         if (twin && twin.id !== recordId) throw new Problem("This product and size is already in the catalog.", form.elements.name);
-        return { settled: true, records: { catalog: [record] } };
+        return { own: { catalog: [record] }, records: { catalog: [record] } };
+      }
+    });
+  }
+
+  // A company in the Company section. Without an id this adds a new one.
+  function firm({ id } = {}) {
+    const old = id ? Store.firm(id) : null;
+    const recordId = id || Store.newId();
+    const value = old || { name: "", owner: "", phone: "", address: "", note: "" };
+    open({
+      title: old ? "Edit company" : "New company",
+      submit: "Save company",
+      body: `${field("name", "Company name", value.name, { required: true, wide: true })}
+        ${field("owner", "Owner name", value.owner)}${field("phone", "Number", value.phone)}
+        ${field("address", "Address", value.address, { wide: true })}
+        ${field("note", "Note", value.note, { wide: true })}
+        ${old ? `<p class="hint wide">The name and details also change in Investment.</p>` : ""}`,
+      onRemove: old && { type: "firms", id, go: "#/company" },
+      removeText: old && `Delete ${old.name} from Company? Its investments are not deleted.`,
+      save(form) {
+        const name = text(form, "name", "Company name");
+        const twin = Store.firmByName(name);
+        if (twin && twin.id !== recordId) throw new Problem("Another company already has this name.", form.elements.name);
+        const about = { name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address") };
+        const firms = [{ id: recordId, ...about, note: text(form, "note") }];
+        const all = Store.data.companies;
+        const named = (n) => all.filter((c) => Store.key(c.name) === Store.key(n));
+        if (old && Store.key(old.name) !== Store.key(name) && named(old.name).length && named(name).length) {
+          throw new Problem(`Investment already has another company called ${name}.`, form.elements.name);
+        }
+        // Investment shows the same details, for every year and contract.
+        const companies = named(old ? old.name : name)
+          .map((c) => (old ? { ...c, ...about } : { ...c, name, owner: about.owner || c.owner, phone: about.phone || c.phone, address: about.address || c.address }))
+          .filter((c) => { const was = all.find((o) => o.id === c.id); return Object.keys(about).some((k) => c[k] !== was[k]); });
+        return { own: { firms }, records: { firms, companies } };
       }
     });
   }
@@ -922,21 +985,24 @@
     // From two years ago to five years ahead, and any year already used.
     const near = Array.from({ length: 8 }, (_, i) => String(Number(today().slice(0, 4)) - 2 + i));
     const choices = [...new Set([...near, forYear, ...all.map((c) => c.year)])].sort();
-    const names = new Map(all.map((c) => [Store.key(c.name), c.name]));
+    const names = new Map([...all, ...Store.data.firms].map((c) => [Store.key(c.name), c.name]));
+    const HINT = "Choose a saved company or type a new one";
     const used = old && [...Store.data.investments, ...Store.data.goods].some((i) => i.companyId === id);
 
     open({
       title: old ? "Edit company" : base ? `Add contract with ${base.name}` : "New company",
       submit: "Save company",
       body: `
-        ${field("name", "Company name", value.name, { list: "company-list", required: true, wide: true })}
+        ${field("name", "Company name", value.name, { list: "company-list", required: true, wide: true, hint: HINT })}
         <label class="field wide"><span>Investment for year</span><select name="year">
           ${choices.map((y) => `<option ${y === forYear ? "selected" : ""}>${esc(y)}</option>`).join("")}</select></label>
         ${field("contract", "Contract", value.contract, { wide: true, required: Boolean(base),
           hint: base ? "A name or number for this contract" : "Leave empty if one agreement covers the whole year" })}
-        ${field("owner", "Owner name", value.owner)}
-        ${field("phone", "Number", value.phone)}
-        ${field("address", "Address", value.address, { wide: true })}
+        <div class="pair wide" data-new-company>
+          ${field("owner", "Owner name", value.owner)}
+          ${field("phone", "Number", value.phone)}
+          ${field("address", "Address", value.address, { wide: true })}
+        </div>
         ${field("note", "Note", value.note, { wide: true, hint: "Only for this year and contract" })}
         ${used ? `<p class="hint wide">To delete this ${old.contract ? "contract" : "company"}, delete its investments and products first.</p>` : ""}
         <datalist id="company-list">${[...names.values()].map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`,
@@ -949,11 +1015,23 @@
           if (known) ["owner", "phone", "address"].forEach((k) => { form.elements[k].value = form.elements[k].value || known[k]; });
         });
       },
+      // A saved company brings its details from the Company section, where they are changed.
+      live(form) {
+        const input = form.elements.name;
+        const saved = Store.firmByName(input.value);
+        $("[data-new-company]", form).hidden = Boolean(saved);
+        $("small", input.parentElement).textContent = !saved ? HINT
+          : [saved.owner, saved.phone, saved.address].filter(Boolean).join(" · ") || "No details saved. Add them in Company.";
+        return "";
+      },
       save(form) {
-        const name = text(form, "name", "Company name");
+        const typed = text(form, "name", "Company name");
+        const known = Store.firmByName(typed);
+        const name = known ? known.name : typed;
         const chosen = form.elements.year.value;
         const contract = text(form, "contract", base ? "Contract" : "");
-        const about = { name, owner: text(form, "owner"), phone: text(form, "phone"), address: text(form, "address") };
+        const detail = (k) => (known ? known[k] : text(form, k));
+        const about = { name, owner: detail("owner"), phone: detail("phone"), address: detail("address") };
         // The other contracts of this company in the same year keep the same name and details.
         const others = !old ? [] : all.filter((c) => c.id !== id && c.year === old.year && Store.key(c.name) === Store.key(old.name));
         const saved = [{ id: recordId, year: chosen, ...about, contract, note: text(form, "note"), closed: old ? old.closed : "" }, ...others.map((c) => ({ ...c, ...about }))];
@@ -997,11 +1075,15 @@
     window.App.render();
   }
 
-  /* Products given to a company instead of money. A new entry is made in the investment form. */
+  /* Products given to a company, or a client's payment made directly to it. Both have a bill no.
+     A new entry is made in the investment form. */
 
+  const PAYER = "Choose a saved client or type a new one";
   const goodsFields = (old) => `<div class="pair wide" data-goods>
       <div class="wide">${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}</div>
-      ${lines(old ? old.items : [], false, true)}
+      ${old && old.client ? "" : `<div class="wide" data-products>${lines(old ? old.items : [], false, true)}</div>`}
+      ${old && !old.client ? "" : `<div class="wide" data-payer>${field("payer", "Client name", old ? old.client : "",
+        { list: "client-list", required: true, hint: PAYER })}</div>`}
     </div>`;
 
   const WORDS = "The amount in words shows here";
@@ -1020,18 +1102,22 @@
   }
 
   function liveGoods(form, companyId, id) {
+    const { payer } = form.elements;
+    const client = payer && Store.clientByName(payer.value);
+    if (payer) $("small", payer.parentElement).textContent = client ? client.address || "No address saved" : PAYER;
     const typed = form.elements.billNo.value.trim();
     const twin = typed && Store.data.goods.some((g) => g.id !== id && g.companyId === companyId && Store.key(g.billNo) === Store.key(typed));
     return twin ? `<ul class="warnings"><li>Bill ${esc(typed)} is already here for this company.</li></ul>` : "";
   }
 
-  function saveGoods(form, companyId, id, old) {
+  function saveGoods(form, companyId, id, old, byClient = false) {
     const day = text(form, "date", "Date");
     const total = readTotal(form);
     const billNo = text(form, "billNo", "Bill no");
-    const items = readItems(form);
+    const client = byClient ? text(form, "payer", "Client name") : "";
+    const items = byClient ? [] : readItems(form);
     return {
-      records: { goods: [{ id, companyId, date: day, billNo, amount: total, words: inWords(total), items }] },
+      records: { goods: [{ id, companyId, date: day, billNo, amount: total, words: inWords(total), client, items }] },
       knownItems: old ? old.items : [], go: window.Investment.linkTo(companyId)
     };
   }
@@ -1042,7 +1128,7 @@
     const old = Store.data.goods.find((g) => g.id === id);
     const owner = window.Investment.company(companyId);
     open({
-      title: "Edit products",
+      title: old.client ? "Edit client payment" : "Edit products",
       subtitle: `${owner.name}. ${forWhom(owner)}`,
       submit: "Save investment",
       body: `
@@ -1050,12 +1136,13 @@
         ${amountField(old.amount || "")}
         ${goodsFields(old)}`,
       onRemove: { type: "goods", id },
-      removeText: `Delete the products given to ${owner.name} on bill ${old.billNo}?`,
+      removeText: old.client ? `Delete the ${money(old.amount)} ${old.client} paid to ${owner.name} on bill ${old.billNo}?`
+        : `Delete the products given to ${owner.name} on bill ${old.billNo}?`,
       live(form) {
         showWords(form);
         return liveGoods(form, companyId, id);
       },
-      save: (form) => saveGoods(form, companyId, id, old)
+      save: (form) => saveGoods(form, companyId, id, old, Boolean(old.client))
     });
   }
 
@@ -1070,8 +1157,8 @@
     const { linkTo } = window.Investment;
     const owner = window.Investment.company(companyId);
     const both = (f) => f.byCash.checked && f.byBank.checked;
-    const withGoods = !old && !back; // a saved entry stays money or products
-    const isGoods = (f) => withGoods && f.byGoods.checked;
+    const withGoods = !old && !back; // a saved entry stays money, products or a client's payment
+    const isGoods = (f) => withGoods && (f.byGoods.checked || f.byClient.checked);
 
     open({
       title: back ? (old ? "Edit money back" : `Money back from ${owner.name}`) : old ? "Edit investment" : `Add investment in ${owner.name}`,
@@ -1089,17 +1176,23 @@
       removeText: old && `Delete the ${money(old.amount)} ${back ? "that came back from" : "investment in"} ${owner.name} on ${date(old.date)}?`,
       setup(form) {
         if (!withGoods) return;
-        // Products are an entry of their own, so they are not mixed with cash or bank.
-        const { byCash, byBank, byGoods } = form.elements;
-        byGoods.addEventListener("input", () => { if (byGoods.checked) byCash.checked = byBank.checked = false; });
-        [byCash, byBank].forEach((box) => box.addEventListener("input", () => { if (box.checked) byGoods.checked = false; }));
+        // Products and a client's payment are entries of their own. Only cash and bank go together.
+        const { byCash, byBank, byGoods, byClient } = form.elements;
+        const clears = (box, others) => box.addEventListener("input", () => { if (box.checked) others.forEach((o) => { o.checked = false; }); });
+        clears(byGoods, [byCash, byBank, byClient]);
+        clears(byClient, [byCash, byBank, byGoods]);
+        [byCash, byBank].forEach((box) => clears(box, [byGoods, byClient]));
       },
       live(form) {
         const f = form.elements;
         const total = readNumber(f.total.value);
         const paid = livePaid(form);
         showWords(form);
-        if (withGoods) $("[data-goods]", form).hidden = !isGoods(f);
+        if (withGoods) {
+          $("[data-goods]", form).hidden = !isGoods(f);
+          $("[data-products]", form).hidden = !f.byGoods.checked;
+          $("[data-payer]", form).hidden = !f.byClient.checked;
+        }
         if (isGoods(f)) return liveGoods(form, companyId);
 
         // The separate amounts are only needed when cash and bank are used together.
@@ -1116,8 +1209,8 @@
       },
       save(form) {
         const f = form.elements;
-        if (isGoods(f)) return saveGoods(form, companyId, recordId);
-        if (withGoods && !f.byCash.checked && !f.byBank.checked) throw new Problem("Choose cash, bank or product.", f.byCash);
+        if (isGoods(f)) return saveGoods(form, companyId, recordId, null, f.byClient.checked);
+        if (withGoods && !f.byCash.checked && !f.byBank.checked) throw new Problem("Choose cash, bank, product or client.", f.byCash);
         const day = text(form, "date", "Date");
         const total = readTotal(form);
         if (!both(f)) [f.cash, f.bank].forEach((input) => { input.value = total; });
@@ -1137,5 +1230,5 @@
     });
   }
 
-  window.Forms = { company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
+  window.Forms = { company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
 })();

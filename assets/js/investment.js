@@ -20,12 +20,13 @@
     const moneyIn = entries.filter((i) => i.kind === "Invested");
     const [paid, returned, cashback] = ["Invested", "Returned", "Cashback"].map(total);
     const goods = Store.data.goods.filter((g) => g.companyId === c.id);
-    const inGoods = Store.sum(goods, (g) => g.amount || 0);
-    const amount = Store.round(paid + inGoods);
+    const inGoods = Store.sum(goods.filter((g) => !g.client), (g) => g.amount || 0);
+    const byClients = Store.sum(goods.filter((g) => g.client), (g) => g.amount);
+    const amount = Store.round(paid + inGoods + byClients);
     const newest = (list) => list.sort((a, b) => b.date.localeCompare(a.date));
 
     return {
-      ...c, entries: newest([...entries, ...goods]), payments: newest([...moneyIn, ...goods]), goods, inGoods, amount, returned, cashback, net: Store.round(amount - returned - cashback),
+      ...c, entries: newest([...entries, ...goods]), payments: newest([...moneyIn, ...goods]), goods, inGoods, byClients, amount, returned, cashback, net: Store.round(amount - returned - cashback),
       cash: Store.sum(moneyIn, (i) => i.cash), bank: Store.sum(moneyIn, (i) => i.bank)
     };
   });
@@ -55,7 +56,7 @@
     const list = inYear();
     // The contracts of one company stay together, the company with the most invested first.
     const whole = (c) => Store.sum(list.filter((o) => o.year === c.year && same(o, c)), (o) => o.amount);
-    const found = list.filter(STATUS[status][1]).filter((c) => !words || [c.name, ...details(c), c.contract, c.note, ...c.goods.map((g) => g.billNo)].some((v) => Store.key(v).includes(words)))
+    const found = list.filter(STATUS[status][1]).filter((c) => !words || [c.name, ...details(c), c.contract, c.note, ...c.goods.flatMap((g) => [g.billNo, g.client])].some((v) => Store.key(v).includes(words)))
       .map((c) => ({ ...c, whole: whole(c) }))
       .sort((a, b) => b.year.localeCompare(a.year) || b.whole - a.whole || Store.key(a.name).localeCompare(Store.key(b.name))
         || a.contract.localeCompare(b.contract, undefined, { numeric: true }));
@@ -74,20 +75,26 @@
           <td class="last" data-label="Last payment">${c.payments.length ? date(c.payments[0].date) : "–"}</td>
           <td class="n" data-label="Payments">${num(c.payments.length)}</td>
           <td class="n key">${money(c.amount)}<small>${inWords(c.amount)}</small>${c.returned || c.cashback
-            ? `<small>${money(Store.round(c.returned + c.cashback))} came back, net ${money(c.net)}</small>` : ""}${c.goods.length
-            ? `<small>Products on ${plural(c.goods.length, "bill")}</small>` : ""}</td>
+            ? `<small>${money(Store.round(c.returned + c.cashback))} came back, net ${money(c.net)}</small>` : ""}${extras(c)}</td>
           <td class="act">${c.closed ? "" : button("Add investment", "investment", { company: c.id }, "small")}</td>
         </tr>`;
       }).join("")}</tbody></table>`;
   }
 
-  const figures = (label, amount, cash, bank, goods, count = "") => `<dl class="figures ${["three", "", "five"][Boolean(count) + Boolean(goods)]}">
+  function extras(c) {
+    const clients = c.goods.filter((g) => g.client).length;
+    const products = c.goods.length - clients;
+    return `${products ? `<small>Products on ${plural(products, "bill")}</small>` : ""}${clients ? `<small>${plural(clients, "client payment")}</small>` : ""}`;
+  }
+
+  const figures = (label, { amount, cash, bank, inGoods, byClients }, count = "") => `<dl class="figures ${
+    ["three", "", "five", "six"][Boolean(count) + Boolean(inGoods) + Boolean(byClients)]}">
       <div class="lead"><dt>${label}</dt><dd>${money(amount)}</dd><dd class="aside">${inWords(amount)}</dd></div>
       ${count}
       <div><dt>Paid by cash</dt><dd>${money(cash)}</dd></div>
       <div><dt>Paid by bank</dt><dd>${money(bank)}</dd></div>
-      ${goods ? `<div><dt>Paid by product</dt><dd>${money(goods)}</dd></div>` : ""}
-
+      ${inGoods ? `<div><dt>Paid by product</dt><dd>${money(inGoods)}</dd></div>` : ""}
+      ${byClients ? `<div><dt>Paid by clients</dt><dd>${money(byClients)}</dd></div>` : ""}
     </dl>`;
 
   // Money that came back. Only shown when there is some.
@@ -107,7 +114,7 @@
         <div class="actions">${button("New company", "company", { year: now === ALL ? "" : now }, "primary")}</div></div>
       ${years().length ? `<div class="tabs kinds" role="group" aria-label="Investment for year">${[...years(), ALL].map((y) =>
         `<button type="button" data-invest-year="${esc(y)}" aria-pressed="${y === now}">${y === ALL ? "All years" : esc(y)}</button>`).join("")}</div>` : ""}
-      ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, total("amount"), total("cash"), total("bank"), total("inGoods"),
+      ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, Object.fromEntries(["amount", "cash", "bank", "inGoods", "byClients"].map((k) => [k, total(k)])),
         `<div><dt>Companies</dt><dd>${num(new Set(list.map((c) => Store.key(c.name))).size)}</dd></div>`)}
       ${backFigures(total("returned"), total("cashback"), total("net"))}
       <section class="panel">
@@ -137,7 +144,7 @@
           button("Add contract", "company", { company: c.id, year: c.year }, c.closed ? "primary" : "")}${
 
           c.closed ? "" : button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
-      ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, c.inGoods, siblings.length
+      ${figures(`Invested for ${esc(place)}`, c, siblings.length
         ? `<div><dt>All contracts for ${esc(c.year)}</dt><dd>${money(Store.sum([c, ...siblings], (o) => o.amount))}</dd></div>` : "")}
       ${backFigures(c.returned, c.cashback, c.net)}
       <section class="panel"><div class="toolbar"><h2>${c.returned || c.cashback ? "Investments and money back" : "Investments"}</h2>${c.amount || c.goods.length ? button("Add money back", "moneyBack", { company: c.id }, "small") : ""}</div>
@@ -158,8 +165,8 @@
 
   const goodsRow = (c, g) => `<tr>
       <td class="who"><b>${date(g.date)}</b></td>
-      <td class="given">Product<small>Bill ${esc(g.billNo)}</small>
-        <ul>${g.items.map((i) => `<li>${esc(i.product)}</li>`).join("")}</ul></td>
+      <td class="given">${g.client ? "Client" : "Product"}<small>Bill ${esc(g.billNo)}</small>
+        <ul>${(g.client ? [g.client] : g.items.map((i) => i.product)).map((name) => `<li>${esc(name)}</li>`).join("")}</ul></td>
       <td class="n key">${g.amount ? `${money(g.amount)}<small>${inWords(g.amount)}</small>` : "–"}</td>
       <td class="act">${c.closed ? "" : button("Edit", "goods", { company: c.id, id: g.id }, "link")}</td></tr>`;
 
