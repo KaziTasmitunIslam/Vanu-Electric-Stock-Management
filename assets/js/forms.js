@@ -36,7 +36,7 @@
   const BANKS = window.VANU_BANKS;
   const OTHER = "Other bank";
 
-  function paidBy(payment = { cash: 0, bank: 0 }, legend = "Paid by") {
+  function paidBy(payment = { cash: 0, bank: 0 }, legend = "Paid by", product = false) {
     const name = payment.bankName || "";
     const listed = Object.values(BANKS).flat().includes(name);
     const chosen = listed ? name : name ? OTHER : "";
@@ -45,6 +45,7 @@
     return `<fieldset class="choice wide"><legend>${legend}</legend>
         <label><input type="checkbox" name="byCash" ${payment.cash || !payment.bank ? "checked" : ""}><span><b>Cash</b></span></label>
         <label><input type="checkbox" name="byBank" ${payment.bank ? "checked" : ""}><span><b>Bank</b></span></label>
+        ${product ? `<label><input type="checkbox" name="byGoods"><span><b>Product</b></span></label>` : ""}
       </fieldset>
       <div class="wide" data-cash>${field("cash", "Cash amount", payment.cash || "", { number: true, required: true })}</div>
       <div class="pair wide" data-bank>
@@ -991,6 +992,58 @@
     window.App.render();
   }
 
+  /* Products given to a company instead of money. A new entry is made in the investment form. */
+
+  const goodsFields = (old) => `<div class="pair wide" data-goods>
+      <div class="wide">${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}</div>
+      ${lines(old ? old.items : [], false)}
+    </div>`;
+
+  function showWords(form, empty) {
+    const input = form.elements.total;
+    const total = readNumber(input.value);
+    $("small", input.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : empty);
+  }
+
+  function liveGoods(form, companyId, id) {
+    showWords(form, "Leave empty if there is no amount");
+    const typed = form.elements.billNo.value.trim();
+    const twin = typed && Store.data.goods.some((g) => g.id !== id && g.companyId === companyId && Store.key(g.billNo) === Store.key(typed));
+    return `<dl><div><dt>Total quantity</dt><dd>${draftQuantity(form)}</dd></div></dl>
+      ${twin ? `<ul class="warnings"><li>Bill ${esc(typed)} is already here for this company.</li></ul>` : ""}`;
+  }
+
+  function saveGoods(form, companyId, id, old) {
+    const day = text(form, "date", "Date");
+    const total = amount(form.elements.total, "Amount");
+    const billNo = text(form, "billNo", "Bill no");
+    const items = readItems(form);
+    return {
+      records: { goods: [{ id, companyId, date: day, billNo, amount: total, words: inWords(total), items }] },
+      knownItems: old ? old.items : [], go: window.Investment.linkTo(companyId)
+    };
+  }
+
+  const forWhom = (owner) => `For ${owner.year}${owner.contract ? `, contract ${owner.contract}` : ""}`;
+
+  function goods({ id, company: companyId }) {
+    const old = Store.data.goods.find((g) => g.id === id);
+    const owner = window.Investment.company(companyId);
+    open({
+      title: "Edit products",
+      subtitle: `${owner.name}. ${forWhom(owner)}`,
+      submit: "Save investment",
+      body: `
+        ${field("date", "Date", old.date, { type: "date", required: true, wide: true })}
+        ${field("total", "Amount", old.amount || "", { number: true, wide: true, hint: " " })}
+        ${goodsFields(old)}`,
+      onRemove: { type: "goods", id },
+      removeText: `Delete the products given to ${owner.name} on bill ${old.billNo}?`,
+      live: (form) => liveGoods(form, companyId, id),
+      save: (form) => saveGoods(form, companyId, id, old)
+    });
+  }
+
   // Money that came back from a company uses the same form as an investment, with a type to choose.
   const moneyBack = (data) => investment({ ...data, back: true });
 
@@ -1002,25 +1055,40 @@
     const { linkTo } = window.Investment;
     const owner = window.Investment.company(companyId);
     const both = (f) => f.byCash.checked && f.byBank.checked;
+    const withGoods = !old && !back; // a saved entry stays money or products
+    const isGoods = (f) => withGoods && f.byGoods.checked;
 
     open({
       title: back ? (old ? "Edit money back" : `Money back from ${owner.name}`) : old ? "Edit investment" : `Add investment in ${owner.name}`,
-      subtitle: `For ${owner.year}${owner.contract ? `, contract ${owner.contract}` : ""}`,
+      subtitle: forWhom(owner),
       submit: back ? "Save money back" : "Save investment",
       body: `
         ${back ? `<fieldset class="choice wide"><legend>Type</legend>
           ${kind("Returned", "Money returned", "Some of the investment came back")}
           ${kind("Cashback", "Cashback", "Given after paying the full amount")}</fieldset>` : ""}
         ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
-        ${field("total", "Amount", old ? old.amount : "", { number: true, required: true, wide: true, hint: "The amount in words shows here" })}
-        ${paidBy(old || undefined, back ? "Received by" : "Paid by")}`,
+        ${field("total", "Amount", old ? old.amount : "", { number: true, required: !withGoods, wide: true, hint: "The amount in words shows here" })}
+        ${paidBy(old || undefined, back ? "Received by" : "Paid by", withGoods)}
+        ${withGoods ? goodsFields() : ""}`,
       onRemove: old && { type: "investments", id },
       removeText: old && `Delete the ${money(old.amount)} ${back ? "that came back from" : "investment in"} ${owner.name} on ${date(old.date)}?`,
+      setup(form) {
+        if (!withGoods) return;
+        // Products are an entry of their own, so they are not mixed with cash or bank.
+        const { byCash, byBank, byGoods } = form.elements;
+        byGoods.addEventListener("input", () => { if (byGoods.checked) byCash.checked = byBank.checked = false; });
+        [byCash, byBank].forEach((box) => box.addEventListener("input", () => { if (box.checked) byGoods.checked = false; }));
+      },
       live(form) {
         const f = form.elements;
         const total = readNumber(f.total.value);
-        $("small", f.total.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : "The amount in words shows here");
         const paid = livePaid(form);
+        if (withGoods) {
+          $("[data-goods]", form).hidden = !isGoods(f);
+          $("i", f.total.parentElement).hidden = !isGoods(f); // the word "optional"
+        }
+        if (isGoods(f)) return liveGoods(form, companyId);
+        showWords(form, "The amount in words shows here");
         // The separate amounts are only needed when cash and bank are used together.
         $("[data-cash]", form).hidden = !both(f);
         f.bank.parentElement.hidden = !both(f);
@@ -1035,6 +1103,8 @@
       },
       save(form) {
         const f = form.elements;
+        if (isGoods(f)) return saveGoods(form, companyId, recordId);
+        if (withGoods && !f.byCash.checked && !f.byBank.checked) throw new Problem("Choose cash, bank or product.", f.byCash);
         const day = text(form, "date", "Date");
         const total = amount(f.total, "Amount");
         if (total <= 0) throw new Problem("Enter the amount.", f.total);
@@ -1050,47 +1120,6 @@
             amount: total, words: inWords(total), ...paid,
             note: old ? old.note : "" // from before the note moved to the company
           }] }, go: linkTo(companyId)
-        };
-      }
-    });
-  }
-
-  // Products given to a company instead of money.
-  function goods({ id, company: companyId }) {
-    const old = id ? Store.data.goods.find((g) => g.id === id) : null;
-    const recordId = id || Store.newId();
-    const { linkTo } = window.Investment;
-    const owner = window.Investment.company(companyId);
-    const WORDS = "Leave empty if there is no amount";
-
-    open({
-      title: old ? "Edit products" : `Products given to ${owner.name}`,
-      subtitle: `For ${owner.year}${owner.contract ? `, contract ${owner.contract}` : ""}`,
-      submit: "Save products",
-      body: `
-        ${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}
-        ${field("date", "Date", old ? old.date : today(), { type: "date", required: true })}
-        ${lines(old ? old.items : [], false)}
-        ${field("total", "Amount", old && old.amount || "", { number: true, wide: true, hint: WORDS })}`,
-      onRemove: old && { type: "goods", id },
-      removeText: old && `Delete the products given to ${owner.name} on bill ${old.billNo}?`,
-      live(form) {
-        const f = form.elements;
-        const total = readNumber(f.total.value);
-        $("small", f.total.parentElement).textContent = inWords(total || 0) || (Number.isNaN(total) ? "Type the amount in numbers" : WORDS);
-        const no = Store.key(f.billNo.value);
-        const twin = no && Store.data.goods.some((g) => g.id !== id && g.companyId === companyId && Store.key(g.billNo) === no);
-        return `<dl><div><dt>Total quantity</dt><dd>${draftQuantity(form)}</dd></div></dl>
-          ${twin ? `<ul class="warnings"><li>Bill ${esc(f.billNo.value.trim())} is already here for this company.</li></ul>` : ""}`;
-      },
-      save(form) {
-        const billNo = text(form, "billNo", "Bill no");
-        const day = text(form, "date", "Date");
-        const items = readItems(form);
-        const total = amount(form.elements.total, "Amount");
-        return {
-          records: { goods: [{ id: recordId, companyId, date: day, billNo, amount: total, words: inWords(total), items }] },
-          knownItems: old ? old.items : [], go: linkTo(companyId)
         };
       }
     });

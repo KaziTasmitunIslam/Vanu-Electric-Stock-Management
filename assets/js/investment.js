@@ -15,17 +15,18 @@
   // Every entry with its investments, the newest first. One entry is a company in one year, or one of
   // its contracts in that year.
   const companies = () => Store.data.companies.map((c) => {
-    const entries = Store.data.investments.filter((i) => i.companyId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+    const entries = Store.data.investments.filter((i) => i.companyId === c.id);
     const total = (kind) => Store.sum(entries.filter((i) => i.kind === kind), (i) => i.amount);
-    const payments = entries.filter((i) => i.kind === "Invested");
+    const moneyIn = entries.filter((i) => i.kind === "Invested");
     const [paid, returned, cashback] = ["Invested", "Returned", "Cashback"].map(total);
     // Products given count as invested when they have an amount.
-    const goods = Store.data.goods.filter((g) => g.companyId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+    const goods = Store.data.goods.filter((g) => g.companyId === c.id);
+    const newest = (list) => list.sort((a, b) => b.date.localeCompare(a.date));
     const inGoods = Store.sum(goods, (g) => g.amount);
     const amount = Store.round(paid + inGoods);
     return {
-      ...c, entries, payments, goods, inGoods, amount, returned, cashback, net: Store.round(amount - returned - cashback),
-      cash: Store.sum(payments, (i) => i.cash), bank: Store.sum(payments, (i) => i.bank)
+      ...c, entries: newest([...entries, ...goods]), payments: newest([...moneyIn, ...goods]), goods, inGoods, amount, returned, cashback, net: Store.round(amount - returned - cashback),
+      cash: Store.sum(moneyIn, (i) => i.cash), bank: Store.sum(moneyIn, (i) => i.bank)
     };
   });
   const company = (id) => companies().find((c) => c.id === id);
@@ -140,29 +141,26 @@
       ${backFigures(c.returned, c.cashback, c.net)}
       <section class="panel"><div class="toolbar"><h2>${c.returned || c.cashback ? "Investments and money back" : "Investments"}</h2>${c.amount || c.goods.length ? button("Add money back", "moneyBack", { company: c.id }, "small") : ""}</div>
       ${!c.entries.length ? `<p class="empty">No investment yet.${c.closed ? "" : " Press Add investment to enter the first one."}</p>` : `<table class="clients invested">
-        <thead><tr><th>Date</th><th>Cash or bank</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
+        <thead><tr><th>Date</th><th>Paid by</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
         <tbody>${c.entries.map((i) => {
+          if (i.items) return goodsRow(c, i);
           const [way, numbers] = paidWith(i);
           const back = KINDS[i.kind];
           return `<tr>
             <td class="who"><b>${date(i.date)}</b>${back ? `<div class="marks"><span class="status part">${back}</span></div>` : ""}${i.note ? `<small>${esc(i.note)}</small>` : ""}</td>
-            <td data-label="Cash or bank">${esc(way)}${numbers ? `<small>${esc(numbers)}</small>` : ""}
+            <td data-label="${back ? "Received by" : "Paid by"}">${esc(way)}${numbers ? `<small>${esc(numbers)}</small>` : ""}
               ${i.cash && i.bank ? `<small>${money(i.cash)} cash, ${money(i.bank)} bank</small>` : ""}</td>
             <td class="n key">${money(back ? -i.amount : i.amount)}<small>${inWords(i.amount)}</small></td>
             <td class="act">${c.closed && !back ? "" : button("Edit", back ? "moneyBack" : "investment", { company: c.id, id: i.id }, "link")}</td></tr>`;
-        }).join("")}</tbody></table>`}</section>
-      ${goodsPanel(c)}`;
+        }).join("")}</tbody></table>`}</section>`;
   }
 
-  const goodsPanel = (c) => (c.closed && !c.goods.length ? "" : `<section class="panel">
-      <div class="toolbar"><h2>Products given</h2>${c.closed ? "" : button("Add products", "goods", { company: c.id }, "small")}</div>
-      ${!c.goods.length ? `<p class="empty">No products given. Press Add products when you give goods instead of money.</p>` : `<table class="clients invested">
-        <thead><tr><th>Bill no</th><th>Products</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
-        <tbody>${c.goods.map((g) => `<tr>
-          <td class="who"><b>${esc(g.billNo)}</b><small>${date(g.date)}</small></td>
-          <td class="given"><ul>${g.items.map((i) => `<li><span>${esc(i.product)}</span><span>${quantityCell(i)}</span></li>`).join("")}</ul></td>
-          <td class="n key">${g.amount ? `${money(g.amount)}<small>${inWords(g.amount)}</small>` : `<span class="unset">No amount</span>`}</td>
-          <td class="act">${c.closed ? "" : button("Edit", "goods", { company: c.id, id: g.id }, "link")}</td></tr>`).join("")}</tbody></table>`}</section>`);
+  const goodsRow = (c, g) => `<tr>
+      <td class="who"><b>${date(g.date)}</b></td>
+      <td class="given">Product<small>Bill ${esc(g.billNo)}</small>
+        <ul>${g.items.map((i) => `<li><span>${esc(i.product)}</span><span>${quantityCell(i)}</span></li>`).join("")}</ul></td>
+      <td class="n key">${g.amount ? `${money(g.amount)}<small>${inWords(g.amount)}</small>` : `<span class="unset">No amount</span>`}</td>
+      <td class="act">${c.closed ? "" : button("Edit", "goods", { company: c.id, id: g.id }, "link")}</td></tr>`;
 
   document.addEventListener("click", (event) => {
     const group = event.target.closest("[data-invest-status]");

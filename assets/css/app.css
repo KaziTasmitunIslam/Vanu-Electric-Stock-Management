@@ -148,7 +148,7 @@ th:last-child, td:last-child { padding-right: 20px; }
 
 /* Investment */
 .company-note, .invested .who small { overflow-wrap: anywhere; }
-.given ul { max-width: 420px; margin: 0; padding: 0; list-style: none; }
+.given ul { max-width: 420px; margin: 6px 0 0; padding: 0; list-style: none; }
 .given li { display: flex; justify-content: space-between; gap: 16px; }
 .given li + li { margin-top: 4px; }
 .given li span + span { text-align: right; white-space: nowrap; }
@@ -232,6 +232,7 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .field > span, legend { display: block; margin-bottom: 5px; padding: 0; font-weight: 500; }
 .field i { color: var(--muted); font-size: 14px; font-style: normal; font-weight: 400; }
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+@media (min-width: 641px) { .choice:has([name=byGoods]) { grid-template-columns: repeat(3, 1fr); } }
 .choice label { display: flex; gap: 10px; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; }
 .choice label:has(:checked) { border-color: var(--accent); background: #f0f7f5; }
 .choice input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }

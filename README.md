@@ -58,7 +58,7 @@ password and no client data in it. Never write the password in any of these file
 | A bill has a delivery charge or other extra cost | **Bills**, open the bill, then **Add charge**. Tick it when the client has paid it |
 | A client needs an invoice | **Bills**, open the bill, then **Print invoice**. Choose "Save as PDF" to send it |
 | You invest in a company | **Investment**, then **New company** with the year it is for. Inside the company, press **Add investment** for each payment |
-| You give a company products instead of money | **Investment**, open the company, then **Add products**. Enter the bill no and products. The amount is optional. With an amount, it counts as invested |
+| You give a company products instead of money | **Investment**, open the company, then **Add investment** and tick **Product**. Enter the bill no and products. The amount is optional. With an amount, it counts as invested |
 | A company gives money back | **Investment**, open the company, then **Add money back**. Choose **Money returned** or **Cashback**. This also works on a closed contract |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
