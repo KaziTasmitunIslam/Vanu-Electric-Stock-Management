@@ -74,7 +74,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px 32px 64px; }
 /* Figures */
 .figures, .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .figures { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; margin-bottom: 20px; }
-.figures.three { grid-template-columns: 1.3fr 1fr 1fr; }
+.figures.three, .figures.returns { grid-template-columns: 1.3fr 1fr 1fr; }
 .figures > div { padding: 16px 20px; }
 .figures > div + div { border-left: 1px solid var(--line); }
 dt { color: var(--muted); font-size: 15px; }
@@ -268,6 +268,8 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
 
 .login { max-width: 380px; margin: 9vh auto 0; padding: 28px; }
 .login h1 { margin-bottom: 18px; }
+.login .check { margin-top: 16px; }
+.login .hint { margin-top: 4px; }
 .login .error { margin: 12px 0 0; }
 .login .btn { width: 100%; margin-top: 18px; }
 .failed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; }
@@ -329,7 +331,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   main { padding: 20px 16px 48px; }
   .btn, .btn.small, .tabs button, input, select { min-height: 44px; }
   .title-row .actions .btn { flex: 1; }
-  .figures, .figures.three { grid-template-columns: 1fr; }
+  .figures, .figures.three, .figures.returns { grid-template-columns: 1fr; }
   .figures > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 16px; }
   .figures > div + div { border-left: 0; }
   .figures dd { font-size: 18px; }

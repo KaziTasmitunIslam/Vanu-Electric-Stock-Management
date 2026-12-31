@@ -497,6 +497,8 @@
   const loginView = () => `<form class="login panel" id="login">
       <h1>Sign in</h1>
       <label class="field"><span>Password</span><input type="password" name="password" autocomplete="current-password" autofocus></label>
+      <label class="check"><input type="checkbox" name="stay" checked> Keep me signed in</label>
+      <p class="hint">Untick this on a computer other people use.</p>
       <p class="error" role="alert" hidden></p>
       <button class="btn primary">Sign in</button>
     </form>`;
@@ -594,11 +596,35 @@
         failure = err.message;
         if (state === "loading") state = "failed";
         else if (asked) toast(err.message);
-      } else state = "loading";
+      } else {
+        state = "loading";
+        copyFrom = 0;
+      }
     }
     updating = false;
     window.App.refresh();
   }
+
+  function signOut() {
+    Store.logout();
+    state = "loading";
+    copyFrom = 0;
+    document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+    render();
+  }
+
+  // Hides everything when the sign-in runs out, when another tab signs out, or after 30 minutes
+  // without use when "Keep me signed in" was not ticked.
+  const IDLE = 30 * 60 * 1000;
+  let used = Date.now();
+  ["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, () => { used = Date.now(); }));
+  function guard() {
+    const idle = !Store.staysSignedIn() && Date.now() - used > IDLE && !Store.queue().length;
+    if (state !== "loading" && (idle || !Store.signedIn())) signOut();
+  }
+  setInterval(guard, 60000);
+  window.addEventListener("storage", guard);
+  document.addEventListener("visibilitychange", guard);
 
   /* ---------- Events ---------- */
 
@@ -632,9 +658,7 @@
     if (act === "refresh") load(true);
     else if (act === "logout") {
       if (Store.queue().length) { toast("Wait until everything is saved, then sign out."); return; }
-      Store.logout();
-      state = "loading";
-      render();
+      signOut();
     }
     else if (act === "print") window.print();
     else if (act === "advance") window.Forms.advance({ clientId });
@@ -655,7 +679,8 @@
     submit.disabled = true;
     submit.textContent = "Signing in…";
     try {
-      await Store.login(form.elements.password.value);
+      await Store.login(form.elements.password.value, form.elements.stay.checked);
+      used = Date.now();
       load();
     } catch (err) {
       $(".error", form).textContent = err.message;
@@ -669,6 +694,7 @@
 
   window.App = { render, refresh: () => render("", true) };
   if (Store.queue().length) Store.onQueue(); // left over from before the page was reloaded
-  if (Store.signedIn()) load();
-  else render();
+  if (window.top !== window.self) document.body.textContent = "Open this website in its own tab."; // another site is showing it inside a frame
+  else if (Store.signedIn()) load();
+  else signOut(); // also deletes a copy left from a sign-in that ran out
 })();

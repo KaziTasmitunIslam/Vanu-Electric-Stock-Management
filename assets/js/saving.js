@@ -19,7 +19,7 @@
     payments: (r) => `Payment of ${money(Store.paidOf(r))}, ${date(r.date)}`,
     chalans: (r) => `Chalan ${r.chalanNo}`,
     charges: (r) => `${r.name}, ${money(r.amount)}`,
-    investments: (r) => `Investment of ${money(r.amount)}, ${date(r.date)}`,
+    investments: (r) => `${{ Returned: "Money returned", Cashback: "Cashback" }[r.kind] || "Investment"} of ${money(r.amount)}, ${date(r.date)}`,
     companies: (r) => [r.name, r.year, r.contract].filter(Boolean).join(", "),
     clients: (r) => `Client ${r.name}`,
     catalog: (r) => `Product ${Store.label(r)}`

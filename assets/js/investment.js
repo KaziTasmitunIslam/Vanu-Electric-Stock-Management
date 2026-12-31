@@ -15,9 +15,12 @@
   // Every entry with its investments, the newest first. One entry is a company in one year, or one of
   // its contracts in that year.
   const companies = () => Store.data.companies.map((c) => {
-    const payments = Store.data.investments.filter((i) => i.companyId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+    const entries = Store.data.investments.filter((i) => i.companyId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+    const total = (kind) => Store.sum(entries.filter((i) => i.kind === kind), (i) => i.amount);
+    const payments = entries.filter((i) => i.kind === "Invested");
+    const [amount, returned, cashback] = ["Invested", "Returned", "Cashback"].map(total);
     return {
-      ...c, payments, amount: Store.sum(payments, (i) => i.amount),
+      ...c, entries, payments, amount, returned, cashback, net: Store.round(amount - returned - cashback),
       cash: Store.sum(payments, (i) => i.cash), bank: Store.sum(payments, (i) => i.bank)
     };
   });
@@ -65,7 +68,8 @@
             <div class="marks">${mark(c)}${c.closed ? ` <small>${date(c.closed)}</small>` : ""}</div></td>
           <td class="last" data-label="Last payment">${c.payments.length ? date(c.payments[0].date) : "–"}</td>
           <td class="n" data-label="Payments">${num(c.payments.length)}</td>
-          <td class="n key">${money(c.amount)}<small>${inWords(c.amount)}</small></td>
+          <td class="n key">${money(c.amount)}<small>${inWords(c.amount)}</small>${c.returned || c.cashback
+            ? `<small>${money(Store.round(c.returned + c.cashback))} came back, net ${money(c.net)}</small>` : ""}</td>
           <td class="act">${c.closed ? "" : button("Add investment", "investment", { company: c.id }, "small")}</td>
         </tr>`;
       }).join("")}</tbody></table>`;
@@ -78,6 +82,14 @@
       <div><dt>Paid by bank</dt><dd>${money(bank)}</dd></div>
     </dl>`;
 
+  // Money that came back. Only shown when there is some.
+  const backFigures = (returned, cashback, net) => (!returned && !cashback ? "" : `<dl class="figures returns">
+      <div><dt>Net invested</dt><dd>${money(net)}</dd></div>
+      <div><dt>Money returned</dt><dd>${money(returned)}</dd></div>
+      <div><dt>Cashback</dt><dd>${money(cashback)}</dd></div>
+    </dl>`);
+  const KINDS = { Returned: "Money returned", Cashback: "Cashback" };
+
   function listView(search) {
     const list = inYear();
     const now = year();
@@ -89,6 +101,7 @@
         `<button type="button" data-invest-year="${esc(y)}" aria-pressed="${y === now}">${y === ALL ? "All years" : esc(y)}</button>`).join("")}</div>` : ""}
       ${figures(now === ALL ? "Invested in all years" : `Invested for ${esc(now)}`, total("amount"), total("cash"), total("bank"),
         `<div><dt>Companies</dt><dd>${num(new Set(list.map((c) => Store.key(c.name))).size)}</dd></div>`)}
+      ${backFigures(total("returned"), total("cashback"), total("net"))}
       <section class="panel">
         <div class="toolbar"><div class="tabs" role="group" aria-label="Show companies">${Object.entries(STATUS).map(([id, [label, test]]) =>
           `<button type="button" data-invest-status="${id}" aria-pressed="${id === status}">${label} <span>${list.filter(test).length}</span></button>`).join("")}</div>
@@ -114,20 +127,23 @@
         <div class="actions">${c.closed ? button("Open again", "reopenCompany", { id: c.id })
           : button("Edit company", "company", { id: c.id }) + button("Mark as closed", "closeCompany", { id: c.id })}${
           button("Add contract", "company", { company: c.id, year: c.year }, c.closed ? "primary" : "")}${
+
           c.closed ? "" : button("Add investment", "investment", { company: c.id }, "primary")}</div></div>
       ${figures(`Invested for ${esc(place)}`, c.amount, c.cash, c.bank, siblings.length
         ? `<div><dt>All contracts for ${esc(c.year)}</dt><dd>${money(Store.sum([c, ...siblings], (o) => o.amount))}</dd></div>` : "")}
-      <section class="panel"><div class="toolbar"><h2>Investments</h2></div>
-      ${!c.payments.length ? `<p class="empty">No investment yet.${c.closed ? "" : " Press Add investment to enter the first one."}</p>` : `<table class="clients invested">
-        <thead><tr><th>Date</th><th>Paid by</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
-        <tbody>${c.payments.map((i) => {
+      ${backFigures(c.returned, c.cashback, c.net)}
+      <section class="panel"><div class="toolbar"><h2>${c.returned || c.cashback ? "Investments and money back" : "Investments"}</h2>${c.amount ? button("Add money back", "moneyBack", { company: c.id }, "small") : ""}</div>
+      ${!c.entries.length ? `<p class="empty">No investment yet.${c.closed ? "" : " Press Add investment to enter the first one."}</p>` : `<table class="clients invested">
+        <thead><tr><th>Date</th><th>Cash or bank</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
+        <tbody>${c.entries.map((i) => {
           const [way, numbers] = paidWith(i);
+          const back = KINDS[i.kind];
           return `<tr>
-            <td class="who"><b>${date(i.date)}</b>${i.note ? `<small>${esc(i.note)}</small>` : ""}</td>
-            <td data-label="Paid by">${esc(way)}${numbers ? `<small>${esc(numbers)}</small>` : ""}
+            <td class="who"><b>${date(i.date)}</b>${back ? `<div class="marks"><span class="status part">${back}</span></div>` : ""}${i.note ? `<small>${esc(i.note)}</small>` : ""}</td>
+            <td data-label="Cash or bank">${esc(way)}${numbers ? `<small>${esc(numbers)}</small>` : ""}
               ${i.cash && i.bank ? `<small>${money(i.cash)} cash, ${money(i.bank)} bank</small>` : ""}</td>
-            <td class="n key">${money(i.amount)}<small>${inWords(i.amount)}</small></td>
-            <td class="act">${c.closed ? "" : button("Edit", "investment", { company: c.id, id: i.id }, "link")}</td></tr>`;
+            <td class="n key">${money(back ? -i.amount : i.amount)}<small>${inWords(i.amount)}</small></td>
+            <td class="act">${c.closed && !back ? "" : button("Edit", back ? "moneyBack" : "investment", { company: c.id, id: i.id }, "link")}</td></tr>`;
         }).join("")}</tbody></table>`}</section>`;
   }
 

@@ -7,9 +7,13 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 15; // the website checks this to know what the script can store
+var VERSION = 16; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
-var MIN_PASSWORD = 8;
+var MIN_PASSWORD = 10;
+var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
+var PAUSE_MINUTES = 15;
+var LOG_SHEET = 'Activity Log';
+var LOG_ROWS = 2000; // older lines are removed
 
 // Each tab in the spreadsheet. Columns are found by their heading, so you may
 // reorder columns or add your own, but do not rename these headings.
@@ -95,16 +99,17 @@ var TABLES = {
     added: { note: '', contract: '', closed: '' } // no closing date means it is still running
   },
   // Money invested in those companies. "For Year" is the year it is meant for, not the year it was paid.
+  // "Type" says which way it went: Invested, or Returned and Cashback for money that came back. Empty means Invested.
   investments: {
     sheet: 'Investments',
     cols: {
       id: 'Investment ID', year: 'For Year', company: 'Company', date: 'Date', amount: 'Amount',
       words: 'In Words', cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No',
-      chequeNo: 'Cheque No', note: 'Note', companyId: 'Company ID', contract: 'Contract'
+      chequeNo: 'Cheque No', note: 'Note', companyId: 'Company ID', contract: 'Contract', kind: 'Type'
     },
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true,
-    added: { companyId: '', contract: '' }
+    added: { companyId: '', contract: '', kind: '' }
   }
 };
 
@@ -123,6 +128,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('Vanu Electric')
     .addItem('Set up sheets and password', 'setup')
+    .addItem('Sign out all devices', 'signOutAll')
     .addToUi();
 }
 
@@ -146,6 +152,15 @@ function setup() {
   ui.alert('Done. The sheets are ready and the password is set.');
 }
 
+/** For a lost phone, or a computer someone forgot to sign out of. The password stays the same. */
+function signOutAll() {
+  var ui = SpreadsheetApp.getUi();
+  var answer = ui.alert('Sign out all devices?', 'Everyone has to type the password again.', ui.ButtonSet.OK_CANCEL);
+  if (answer !== ui.Button.OK) return;
+  newSecret_();
+  ui.alert('Done. All devices are signed out.');
+}
+
 function createSheets_() {
   Object.keys(TABLES).forEach(function (key) { createSheet_(TABLES[key]); });
 }
@@ -166,8 +181,15 @@ function setPassword_(password) {
   PropertiesService.getScriptProperties().setProperties({
     SALT: salt,
     PASSWORD_HASH: sign_(password, salt),
-    SECRET: Utilities.getUuid() + Utilities.getUuid()
+    TRIES: '0',
+    PAUSED_UNTIL: '0' // a new password also ends a pause
   });
+  newSecret_();
+}
+
+/** Every sign-in is signed with this secret, so a new one ends them all. */
+function newSecret_() {
+  PropertiesService.getScriptProperties().setProperties({ SECRET: Utilities.getUuid() + Utilities.getUuid() });
 }
 
 /* ---------- Web app ---------- */
@@ -189,7 +211,7 @@ function doPost(e) {
 }
 
 function handle_(request) {
-  if (request.action === 'login') return login_(request.password);
+  if (request.action === 'login') return login_(request.password, request.device);
   checkToken_(request.token);
   if (request.action === 'load') return withLock_(readAll_);
   if (request.action === 'save') return withLock_(function () { return save_(request.records || {}); });
@@ -211,18 +233,49 @@ function withLock_(work) {
 
 /* ---------- Sign in ---------- */
 
-function login_(password) {
+function login_(password, device) {
   var props = PropertiesService.getScriptProperties();
   var hash = props.getProperty('PASSWORD_HASH');
   if (!hash) {
     throw fail_('No password is set yet. In the Google Sheet, open Vanu Electric > Set up sheets and password.');
   }
+  var wait = Number(props.getProperty('PAUSED_UNTIL') || 0) - Date.now();
+  if (wait > 0) {
+    throw fail_('Too many wrong passwords. Try again in ' + Math.ceil(wait / 60000) + ' min.', 'LOGIN');
+  }
   if (sign_(String(password || '').trim(), props.getProperty('SALT')) !== hash) {
+    withLock_(countWrong_);
     Utilities.sleep(1500); // slows down guessing
     throw fail_('That password is not right.', 'LOGIN');
   }
+  withLock_(function () {
+    props.setProperties({ TRIES: '0' });
+    log_('Signed in', text_(device).slice(0, 60));
+  });
   var expires = String(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
   return { token: expires + '.' + sign_(expires, props.getProperty('SECRET')) };
+}
+
+/** Pauses signing in after too many wrong passwords. Devices that are already signed in keep working. */
+function countWrong_() {
+  var props = PropertiesService.getScriptProperties();
+  var tries = Number(props.getProperty('TRIES') || 0) + 1;
+  if (tries < MAX_TRIES) {
+    props.setProperties({ TRIES: String(tries) });
+    return;
+  }
+  props.setProperties({ TRIES: '0', PAUSED_UNTIL: String(Date.now() + PAUSE_MINUTES * 60 * 1000) });
+  log_('Signing in paused', MAX_TRIES + ' wrong passwords in a row');
+}
+
+/** Sign-ins and deletions, for the owner to read in the sheet. The website never shows this tab. */
+function log_(what, details) {
+  var sheet = createSheet_({ sheet: LOG_SHEET, cols: { time: 'Time', what: 'Activity', details: 'Details' } });
+  if (sheet.getLastRow() > LOG_ROWS) sheet.deleteRow(2);
+  var row = sheet.getLastRow() + 1;
+  if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
+  var time = Utilities.formatDate(new Date(), SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm');
+  sheet.getRange(row, 1, 1, 3).setNumberFormat('@').setValues([[time, what, String(details).slice(0, 45000)]]);
 }
 
 function checkToken_(token) {
@@ -478,7 +531,7 @@ function checkSettlement_(s, now, closed) {
 }
 
 function remove_(type, id) {
-  if (!TABLES[type]) throw fail_('Unknown record type.');
+  if (!Object.prototype.hasOwnProperty.call(TABLES, type)) throw fail_('Unknown record type.');
   var now = readAll_();
   if (closed_(now)[id]) throw fail_(CLOSED);
   function uses(field) {
@@ -497,6 +550,8 @@ function remove_(type, id) {
     relabel_('chalans', 'billId', id, 'billNo', '');
     relabel_('chalans', 'billId', id, 'billId', '');
   } else if (type === 'bills' && uses('billId')) throw fail_('This bill still has payments or chalans. Delete those first.');
+  // Written down first, so a record deleted by mistake can be typed in again.
+  now[type].forEach(function (r) { if (r.id === id) log_('Deleted from ' + TABLES[type].sheet, JSON.stringify(r)); });
   put_(type, id, []);
   refreshTotals_();
   SpreadsheetApp.flush();
@@ -655,6 +710,7 @@ function cleanInvestment_(i) {
   if (cash + bank <= 0) throw fail_('Enter the amount.');
   return {
     id: id_(i.id), companyId: id_(i.companyId), date: date_(i.date),
+    kind: ['Returned', 'Cashback'].indexOf(i.kind) >= 0 ? i.kind : 'Invested',
     amount: round_(cash + bank), words: text_(i.words), cash: cash, bank: bank,
     bankName: bank ? text_(i.bankName, 'Bank name', true) : '',
     accountNo: bank ? text_(i.accountNo) : '', chequeNo: bank ? text_(i.chequeNo) : '', note: text_(i.note)

@@ -36,13 +36,13 @@
   const BANKS = window.VANU_BANKS;
   const OTHER = "Other bank";
 
-  function paidBy(payment = { cash: 0, bank: 0 }) {
+  function paidBy(payment = { cash: 0, bank: 0 }, legend = "Paid by") {
     const name = payment.bankName || "";
     const listed = Object.values(BANKS).flat().includes(name);
     const chosen = listed ? name : name ? OTHER : "";
     const option = (value, label = value) =>
       `<option value="${esc(value)}" ${value === chosen ? "selected" : ""}>${esc(label)}</option>`;
-    return `<fieldset class="choice wide"><legend>Paid by</legend>
+    return `<fieldset class="choice wide"><legend>${legend}</legend>
         <label><input type="checkbox" name="byCash" ${payment.cash || !payment.bank ? "checked" : ""}><span><b>Cash</b></span></label>
         <label><input type="checkbox" name="byBank" ${payment.bank ? "checked" : ""}><span><b>Bank</b></span></label>
       </fieldset>
@@ -991,23 +991,31 @@
     window.App.render();
   }
 
-  function investment({ id, company: companyId }) {
+  // Money that came back from a company uses the same form as an investment, with a type to choose.
+  const moneyBack = (data) => investment({ ...data, back: true });
+
+  function investment({ id, company: companyId, back = false }) {
     const old = id ? Store.data.investments.find((i) => i.id === id) : null;
+    const kind = (value, label, about) => `<label><input type="radio" name="kind" value="${value}" ${(old ? old.kind : "Returned") === value ? "checked" : ""}>
+      <span><b>${label}</b>${about}</span></label>`;
     const recordId = id || Store.newId();
     const { linkTo } = window.Investment;
     const owner = window.Investment.company(companyId);
     const both = (f) => f.byCash.checked && f.byBank.checked;
 
     open({
-      title: old ? "Edit investment" : `Add investment in ${owner.name}`,
+      title: back ? (old ? "Edit money back" : `Money back from ${owner.name}`) : old ? "Edit investment" : `Add investment in ${owner.name}`,
       subtitle: `For ${owner.year}${owner.contract ? `, contract ${owner.contract}` : ""}`,
-      submit: "Save investment",
+      submit: back ? "Save money back" : "Save investment",
       body: `
+        ${back ? `<fieldset class="choice wide"><legend>Type</legend>
+          ${kind("Returned", "Money returned", "Some of the investment came back")}
+          ${kind("Cashback", "Cashback", "Given after paying the full amount")}</fieldset>` : ""}
         ${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
         ${field("total", "Amount", old ? old.amount : "", { number: true, required: true, wide: true, hint: "The amount in words shows here" })}
-        ${paidBy(old || undefined)}`,
+        ${paidBy(old || undefined, back ? "Received by" : "Paid by")}`,
       onRemove: old && { type: "investments", id },
-      removeText: old && `Delete the ${money(old.amount)} investment in ${owner.name} on ${date(old.date)}?`,
+      removeText: old && `Delete the ${money(old.amount)} ${back ? "that came back from" : "investment in"} ${owner.name} on ${date(old.date)}?`,
       live(form) {
         const f = form.elements;
         const total = readNumber(f.total.value);
@@ -1016,9 +1024,13 @@
         // The separate amounts are only needed when cash and bank are used together.
         $("[data-cash]", form).hidden = !both(f);
         f.bank.parentElement.hidden = !both(f);
-        if (!both(f)) return "";
+        const net = Store.round(owner.net + (old ? old.amount : 0) - (total || 0));
+        const after = back ? `<dl><div><dt>Invested</dt><dd>${money(owner.amount)}</dd></div>
+          <div><dt>Net after this</dt><dd class="${net < 0 ? "bad" : ""}">${money(net)}</dd></div></dl>
+          ${net < 0 ? `<ul class="warnings"><li>More money comes back than was invested. You can still save it.</li></ul>` : ""}` : "";
+        if (!both(f)) return after;
         const left = Store.round((total || 0) - paid);
-        return `<dl><div><dt>Cash and bank together</dt><dd class="${left ? "bad" : ""}">${money(paid)}</dd></div>
+        return `${after}<dl><div><dt>Cash and bank together</dt><dd class="${left ? "bad" : ""}">${money(paid)}</dd></div>
           ${left ? `<div><dt>${left > 0 ? "Still to enter" : "Too much"}</dt><dd class="bad">${money(Math.abs(left))}</dd></div>` : ""}</dl>`;
       },
       save(form) {
@@ -1034,7 +1046,7 @@
         return {
           settled: true,
           records: { investments: [{
-            id: recordId, companyId, date: day,
+            id: recordId, companyId, date: day, kind: back ? f.kind.value : "Invested",
             amount: total, words: inWords(total), ...paid,
             note: old ? old.note : "" // from before the note moved to the company
           }] }, go: linkTo(companyId)
@@ -1043,5 +1055,5 @@
     });
   }
 
-  window.Forms = { company, closeCompany, reopenCompany, investment, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
+  window.Forms = { company, closeCompany, reopenCompany, investment, moneyBack, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product };
 })();

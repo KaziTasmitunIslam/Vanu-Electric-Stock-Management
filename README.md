@@ -58,6 +58,7 @@ password and no client data in it. Never write the password in any of these file
 | A bill has a delivery charge or other extra cost | **Bills**, open the bill, then **Add charge**. Tick it when the client has paid it |
 | A client needs an invoice | **Bills**, open the bill, then **Print invoice**. Choose "Save as PDF" to send it |
 | You invest in a company | **Investment**, then **New company** with the year it is for. Inside the company, press **Add investment** for each payment |
+| A company gives money back | **Investment**, open the company, then **Add money back**. Choose **Money returned** or **Cashback**. This also works on a closed contract |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
@@ -106,6 +107,12 @@ A client you choose not to save still has an account in Due delivery.
 - **Editing the sheet by hand** works, but do not change the ID columns or rename the headings.
   Press **Refresh** on the website afterwards.
 - **Change the password:** run **Vanu Electric > Set up sheets and password** again. Everyone is signed out.
+- **Lost phone or shared computer:** in the Google Sheet, choose **Vanu Electric > Sign out all devices**.
+- **Wrong passwords:** after 10 in a row, nobody can sign in for 15 minutes. Devices already signed in keep working.
+  Setting the password again ends the pause.
+- **Activity Log** is a tab in the sheet with every sign-in and every deleted record. The website does not show it.
+- **Money back:** net invested is the investment minus what was returned and the cashback. In the **Investments** tab, the **Type** column says
+  Invested, Returned or Cashback, and the amounts are all positive. Look at the type before adding up the column.
 - **Banks:** the list is in `assets/js/banks.js`. A bank that is not listed can be typed under **Other bank**.
 - **If `Code.gs` changes later:** paste the new code over the old code and save, then **Deploy > Manage deployments > Edit > Version: New version > Deploy**.
   The link stays the same.

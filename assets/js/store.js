@@ -26,7 +26,7 @@
       const response = await fetch(API_URL, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action, token: localStorage.getItem(TOKEN_KEY), ...body }),
+        body: JSON.stringify({ action, token: token(), ...body }),
         signal: abort.signal
       });
       reply = await response.json();
@@ -73,20 +73,27 @@
   let timer = 0;
   let line = Promise.resolve();
 
-  // The last copy is also kept on this computer until signing out, so the website can open at once.
+  // The sign-in and the last copy are kept on this computer, or only until the browser is closed
+  // when "Keep me signed in" was not ticked.
+  const vault = () => (localStorage.getItem(TOKEN_KEY) ? localStorage : sessionStorage);
+  const token = () => vault().getItem(TOKEN_KEY);
+
+  // The last copy lets the website open at once.
   function keep(data) {
     if (!Store.signedIn()) return; // signed out while the answer was on its way
     sheet = data;
     if (!API_URL) return;
     try {
-      localStorage.setItem(COPY_KEY, JSON.stringify({ at: Date.now(), data }));
+      vault().setItem(COPY_KEY, JSON.stringify({ at: Date.now(), data }));
     } catch {
-      localStorage.removeItem(COPY_KEY); // too big or blocked: the website then waits for the sheet
+      vault().removeItem(COPY_KEY); // too big or blocked: the website then waits for the sheet
     }
   }
   function forget() {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(COPY_KEY);
+    [localStorage, sessionStorage].forEach((place) => {
+      place.removeItem(TOKEN_KEY);
+      place.removeItem(COPY_KEY);
+    });
   }
 
   // The data as it will be once this change is saved.
@@ -383,10 +390,13 @@
     label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, UNITS, unitOf, itemKey, tally, perCarton, asPieces, addCounts, unratedOf, paidOf,
 
     // The token starts with the time it expires.
-    signedIn: () => !API_URL || Number((localStorage.getItem(TOKEN_KEY) || "").split(".")[0]) > Date.now(),
-    async login(password) {
-      const { token } = await call("login", { password });
-      localStorage.setItem(TOKEN_KEY, token);
+    signedIn: () => !API_URL || Number((token() || "").split(".")[0]) > Date.now(),
+    staysSignedIn: () => !API_URL || vault() === localStorage,
+    async login(password, stay) {
+      const device = /Mobi|Android/i.test(navigator.userAgent) ? "Phone" : "Computer";
+      const reply = await call("login", { password, device });
+      forget();
+      (stay ? localStorage : sessionStorage).setItem(TOKEN_KEY, reply.token);
     },
     logout() {
       forget();
@@ -398,7 +408,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 15);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 16);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -406,14 +416,14 @@
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
       const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
       const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
-      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: data.investments || [] };
+      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: (data.investments || []).map((i) => ({ ...i, kind: i.kind || "Invested" })) };
       Store.data = data;
       Store.clients = buildClients(data);
     },
     // Shows the copy kept on this computer. Returns when it was made, or 0 if there is none.
     openCopy() {
       try {
-        const { at, data } = JSON.parse(localStorage.getItem(COPY_KEY));
+        const { at, data } = JSON.parse(vault().getItem(COPY_KEY));
         sheet = data;
         showAll();
         return at;
@@ -450,7 +460,7 @@
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
       const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
-      const needs = companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

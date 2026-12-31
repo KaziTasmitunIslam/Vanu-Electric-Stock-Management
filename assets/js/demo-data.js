@@ -15,6 +15,10 @@ window.VANU_DEMO = function () {
       { id: "demo-w2", year: "2026", name: "Sample Cable Works", owner: "", phone: "", address: "", closed: "2026-10-31" }
     ],
     investments: [
+      { id: "demo-v5", companyId: "demo-w1", date: "2026-11-15", amount: 50000, cash: 50000, bank: 0, kind: "Returned",
+        bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-v6", companyId: "demo-w3", date: "2026-12-12", amount: 4000, cash: 0, bank: 4000, kind: "Cashback",
+        bankName: "City Bank", accountNo: "", chequeNo: "", note: "" },
       { id: "demo-v1", companyId: "demo-w1", date: "2026-06-05", amount: 500000, cash: 100000, bank: 400000,
         bankName: "Sonali Bank", accountNo: "000-000-0002", chequeNo: "", note: "" },
       { id: "demo-v2", companyId: "demo-w1", date: "2026-10-12", amount: 11050, cash: 11050, bank: 0,
