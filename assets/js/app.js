@@ -17,7 +17,7 @@
   const FILTERS = {
     due: ["To deliver", (a) => !a.settled && a.open],
     rates: ["Rate not set", (a) => !a.settled && a.unrated > 0],
-    pay: ["Still to pay", (a) => !a.settled && a.toPay > 0],
+    pay: ["Still to get", (a) => !a.settled && a.toPay > 0],
     over: ["Over bill", (a) => !a.settled && a.piecesOver > 0],
     cheques: ["Cheque not passed", (a) => a.cheques > 0],
     pending: ["Complete pending", (a) => !a.settled && !a.open && !a.cheques],
@@ -70,7 +70,7 @@
     else if (a.open) marks.push(["due", "To deliver"]);
     else if (a.entries.length && !a.cheques) marks.push(["part", "Complete pending"]);
     if (a.cheques) marks.push(["part", "Cheque not passed"]);
-    if (!a.settled && a.over) marks.push(["over", "Still to pay"]);
+    if (!a.settled && a.over) marks.push(["over", "Still to get"]);
     if (!a.settled && a.piecesOver) marks.push(["over", "Over bill"]);
     return marks.map(([style, text]) => `<span class="status ${style}">${text}</span>`).join(" ");
   }
@@ -116,7 +116,7 @@
               `<small class="left-item">${esc(i.product)} <span>${itemQuantity(i, i.left)}</span></small>`).join("")}
             ${!s && a.unrated ? `<small class="wait">${plural(a.unrated, "chalan")} without rate</small>` : ""}
             ${a.cheques ? `<small class="wait">${money(a.cheques)} in cheques not passed</small>` : ""}
-            ${!s && a.toPay ? `<small class="bad">${money(a.toPay)} still to pay</small>` : ""}
+            ${!s && a.toPay ? `<small class="bad">${money(a.toPay)} still to get</small>` : ""}
             ${!s && a.piecesOver ? `<small class="bad">${quantity(count.over)} over bill</small>` : ""}</td>
           <td class="act">${action}</td>
         </tr>`;
@@ -139,7 +139,7 @@
         <div class="lead"><dt>Open advance left</dt><dd>${money(total((c) => c.due))}</dd></div>
         <div><dt>Left on bills</dt><dd>${quantity(onBills.left, onBills.ordered)}</dd></div>
         <div><dt>Chalans without a rate</dt><dd class="${unrated ? "wait" : ""}">${num(unrated)}</dd></div>
-        <div><dt>Clients still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
+        <div><dt>Still to get from clients</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
       </dl>
       <div class="tabs kinds" role="group" aria-label="Kind">${Object.entries(KINDS).map(([id, label]) =>
         `<button type="button" data-kind="${id}" aria-pressed="${id === list.kind}">${label} <span>${deals(id).filter((a) => !a.settled).length}</span></button>`).join("")}</div>
@@ -211,7 +211,7 @@
   const STATES = { paid: ["done", "Paid"], part: ["part", "Part paid"], unpaid: ["over", "Not paid"], unset: ["done", "No amount"] };
   const stateMark = (state) => `<span class="status ${STATES[state][0]}">${STATES[state][1]}</span>`;
   const BILL_FILTERS = {
-    open: ["Still to pay", (b) => b.toPay > 0],
+    open: ["Still to get", (b) => b.toPay > 0],
     paid: ["Paid", (b) => b.state === "paid"],
     all: ["All bills", () => true]
   };
@@ -232,15 +232,15 @@
         : search.bills ? "No bill matches your search in this list." : "No bills in this list."}</p>`;
     }
     return `<table class="directory bills">
-      <thead><tr><th>Bill no</th><th>Client</th><th>Bill date</th><th class="n">Bill amount</th><th class="n">Paid</th>
-        <th class="n">Still to pay</th><th>Status</th><th><span class="sr">Action</span></th></tr></thead>
+      <thead><tr><th>Bill no</th><th>Client</th><th>Bill date</th><th class="n">Bill amount</th><th class="n">Received</th>
+        <th class="n">Still to get</th><th>Status</th><th><span class="sr">Action</span></th></tr></thead>
       <tbody>${found.sort((a, b) => b.date.localeCompare(a.date)).map((b) => `<tr>
         <td class="who"><a href="#/bills/${esc(b.id)}">${esc(b.billNo)}</a></td>
         <td data-label="Client"><a href="#/due-delivery/${esc(b.client.id)}">${esc(b.client.name)}</a></td>
         <td data-label="Bill date">${date(b.date)}</td>
         <td class="n" data-label="Bill amount">${b.noAmount ? "–" : money(b.grand)}</td>
-        <td class="n" data-label="Paid">${money(Store.round(b.paid + b.adjusted))}</td>
-        <td class="n key ${b.toPay ? "bad" : ""}" data-label="Still to pay">${b.noAmount && !b.toPay ? "–" : money(b.toPay)}</td>
+        <td class="n" data-label="Received">${money(Store.round(b.paid + b.adjusted))}</td>
+        <td class="n key ${b.toPay ? "bad" : ""}" data-label="Still to get">${b.noAmount && !b.toPay ? "–" : money(b.toPay)}</td>
         <td>${stateMark(b.state)}</td>
         <td class="act">${receive(b)} ${invoiceLink(b)}</td></tr>`).join("")}</tbody></table>`;
   }
@@ -305,7 +305,7 @@
     const all = Store.allBills();
     const unpaid = all.filter(BILL_FILTERS.open[1]);
     return `<div class="title-row"><div><h1>Bills</h1>
-        <p>${unpaid.length ? `${money(Store.sum(unpaid, (b) => b.toPay))} still to pay on ${plural(unpaid.length, "bill")}` : "Nothing is left to pay on any bill"}</p></div></div>
+        <p>${unpaid.length ? `${money(Store.sum(unpaid, (b) => b.toPay))} still to get on ${plural(unpaid.length, "bill")}` : "Nothing is left to get on any bill"}</p></div></div>
       <section class="panel">
         <div class="toolbar">
           <div class="tabs" role="group" aria-label="Show">${Object.entries(BILL_FILTERS).map(([id, [label, test]]) =>
@@ -330,8 +330,8 @@
       return `${head}${reached || `<p class="empty">No bill written yet. Write one when the advance is used up, or any time before.</p>`}`;
     }
     return `${head}${reached}<div class="scroll" tabindex="0" role="region" aria-label="Bills"><table class="written">
-      <thead><tr><th>Bill no</th><th>Bill date</th><th>Chalans</th><th class="n">Bill amount</th><th class="n">Paid</th>
-        <th class="n">Still to pay</th><th>Status</th><th><span class="sr">Action</span></th></tr></thead>
+      <thead><tr><th>Bill no</th><th>Bill date</th><th>Chalans</th><th class="n">Bill amount</th><th class="n">Received</th>
+        <th class="n">Still to get</th><th>Status</th><th><span class="sr">Action</span></th></tr></thead>
       <tbody>${account.bills.map((b) => `<tr><td><b>${esc(b.billNo)}</b></td><td>${date(b.date)}</td>
         <td class="details">${esc(b.chalans.map((c) => c.chalanNo).join(", ")) || "–"}${b.note ? `<small>${esc(b.note)}</small>` : ""}
           ${b.unrated ? `<small class="wait">Rate not set on ${plural(b.unrated, "chalan")}</small>` : ""}</td>
@@ -366,7 +366,7 @@
   function advances(account) {
     const button = buttonsFor(account);
     const { payments } = account;
-    const head = sectionHead("Advances", button("Add payment", "payment", { bill: account.id }, "small"));
+    const head = sectionHead("Advances", button("Receive payment", "payment", { bill: account.id }, "small"));
     if (!payments.length) return `${head}<p class="empty">No advance received yet.</p>`;
     const details = (p) => {
       if (p.carried) return "Moved from a completed deal";
@@ -430,7 +430,7 @@
     const { bill, balance, settled } = account;
     if (settled || !account.entries.length || account.unrated || account.cheques) return { action: "", hint: "" };
     if (account.toPay) {
-      return { action: "", hint: account.open ? "" : `<p class="callout">Everything is delivered. Receive the ${money(account.toPay)} still to pay, then complete the deal.</p>` };
+      return { action: "", hint: account.open ? "" : `<p class="callout">Everything is delivered. Get the ${money(account.toPay)} from the client, then complete the deal.</p>` };
     }
     const leftover = bill ? account.piecesLeft > 0 || (bill.total > 0 && account.paid > bill.total) : balance > 0;
     const small = !bill && leftover && account.delivered > 0 && balance <= account.paid * 0.05;
@@ -467,9 +467,9 @@
       ? figure("Total advance", money(account.paid)) + figure("Ordered", quantity(account.count.ordered)) +
         figure("Delivered", quantity(account.count.done, account.count.ordered)) + figure("Left", quantity(account.count.left, account.count.ordered)) +
         (account.piecesOver ? figure("Over the bill", quantity(account.count.over), "bad") : "") +
-        (bill.total ? figure("Bill amount", money(bill.total)) + figure("Still to pay", money(account.toPay), account.toPay ? "bad" : "") : "")
+        (bill.total ? figure("Bill amount", money(bill.total)) + figure("Still to get", money(account.toPay), account.toPay ? "bad" : "") : "")
       : figure("Total advance", money(account.paid)) + figure("Delivered", money(account.delivered)) +
-        (settled ? "" : account.over ? figure("Still to pay", money(account.over), "bad") : figure("Still to deliver", money(account.due))) +
+        (settled ? "" : account.over ? figure("Still to get", money(account.over), "bad") : figure("Still to deliver", money(account.due))) +
         (account.unrated ? figure("Chalans without a rate", num(account.unrated), "wait") : "");
     const settledFigure = settled && WAYS[settled.way] ? figure(WAYS[settled.way], money(settled.amount)) : "";
     return `<section class="panel account">

@@ -380,6 +380,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .clients .who { width: auto; }
   .clients .key { grid-column: 2; grid-row: 1; white-space: normal; }
   .clients .act { grid-column: 2; grid-row: 2 / span 3; align-self: end; }
+  .owed .act { grid-column: 1 / -1; grid-row: auto; margin-top: 6px; text-align: left; }
 
   /* So do the Clients and Catalog tables */
   .directory thead { display: none; }

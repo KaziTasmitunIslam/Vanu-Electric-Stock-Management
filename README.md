@@ -48,8 +48,8 @@ password and no client data in it. Never write the password in any of these file
 | When this happens | Do this |
 | --- | --- |
 | A client pays and will choose products later | **New advance > Open advance** |
-| A client orders fixed products | **New advance > Against a bill**, then enter the bill no, date and products. Add the money later with **Add payment** |
-| A client pays more money | Open the client, then **Add payment** |
+| A client orders fixed products | **New advance > Against a bill**, then enter the bill no, date and products. Add the money later with **Receive payment** |
+| A client pays more money | Open the client, then **Receive payment** |
 | Goods go out | **Add chalan**. On a bill, type the quantity beside each product. On an open advance you can leave the rate empty |
 | The rate is decided later | Open the client and press **Set rate** on that chalan |
 | The advance is used up | Open the client and press **Write bill**. Enter the bill no and date, and tick its chalans |
@@ -64,8 +64,8 @@ password and no client data in it. Never write the password in any of these file
 | Products come in or are sold | **Stock**, then **Add entry** beside the product. Enter how many were added or sold and the chalan no |
 | A cheque passes | **Cheques**, then **Mark as passed** beside the cheque. The same button is beside the payment itself |
 | You pay someone for anything else | **Extra Payments**, then **New name**. Inside the name, press **Add payment** for each payment |
-| A client takes products on a bill and pays later | **Party Ledger**, then **New client**. Inside the client, press **Add bill** each time they take products and **Add payment** each time they pay |
-| You let a client pay less than they owe | **Party Ledger**, open the client, then **Less amount**. What they still have to pay goes down, but it is not counted as money received |
+| A client takes products on a bill and pays later | **Party Ledger**, then **New client**. Inside the client, press **Add bill** each time they take products and **Receive payment** each time they pay |
+| You let a client pay less than they owe | **Party Ledger**, open the client, then **Less amount**. What you will still get goes down, but it is not counted as money received |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
@@ -79,7 +79,7 @@ A chalan can go over the advance or the bill. The website warns you but still le
 
 **Bills** shows every bill as paid, part paid or not paid. For an open advance, the bill amount is the total of its
 chalans, and the money received pays the oldest bill first. For a bill with fixed products, fill in **Bill amount**
-if you want to track what is still to pay.
+if you want to track what you will still get.
 
 Extra charges are only on the bill. They never change the advance or the balance in Due delivery. An amount settled
 with **Settle in bill** pays the extra charges on that bill first. To print your address and phone number on invoices, fill in
@@ -118,11 +118,11 @@ saved client or any other person. The number and address are optional. For a sav
 **Clients** and are changed there. These payments never change Due delivery, Bills or Investment. They are saved in the
 **Extra Payment Names** and **Extra Payments** tabs.
 
-**Party Ledger** keeps what each client took, what they paid and what they still have to pay. A bill has only its date, bill no and
-total amount. A payment can be by cash, bank or both. The first entry of a client asks how much they still have to pay from before.
-After that it is filled in from the earlier entries. You can change it, but then you must write why, and the note is saved. The list runs by date and shows what was still to pay after each entry. A
-client who paid more than the bills shows as **Paid extra**. The entries are sorted by the year of their date. What is still to pay
-at the end of a year is carried into the next one, and an older year shows what was still to pay when it ended. This ledger is separate from Due delivery, Bills and the sales on
+**Party Ledger** keeps what each client took, what you received and what you will still get. A bill has only its date, bill no and
+total amount. A payment can be by cash, bank or both. The first entry of a client asks how much you will still get from before.
+After that it is filled in from the earlier entries. You can change it, but then you must write why, and the note is saved. The list runs by date and shows what was still to get after each entry. A
+client who paid more than the bills shows as **Client paid extra**. The entries are sorted by the year of their date. What is still to get
+at the end of a year is carried into the next one, and an older year shows what was still to get when it ended. This ledger is separate from Due delivery, Bills and the sales on
 Home, so do not enter the same bill in both. It is saved in the **Party Ledger Clients** and **Party Ledger** tabs.
 
 **Company** keeps the companies you invest in, with owner, number, address and a note, in the **Companies** tab. A change

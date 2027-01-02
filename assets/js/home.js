@@ -153,7 +153,7 @@
           <dl class="todo">
             <div><dt>Open advance left to deliver</dt><dd>${money(total((c) => c.due))}</dd></div>
             <div><dt>Left to deliver on bills</dt><dd>${quantity(onBills("left"), onBills("pieces"))}</dd></div>
-            <div><dt>Clients still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
+            <div><dt>Still to get from clients</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
             <div><dt><a href="#/party-ledger">Still to get in Party Ledger</a></dt><dd class="${window.Party.toGet() ? "bad" : ""}">${money(window.Party.toGet())}</dd></div>
             <div><dt>Chalans without a rate</dt><dd class="${unrated ? "wait" : ""}">${num(unrated)}</dd></div>
             <div><dt><a href="#/cheques">Cheques not passed yet</a></dt><dd class="${cheques.length ? "wait" : ""}">${cheques.length ? `${money(window.Cheques.total(cheques))} (${num(cheques.length)})` : "0"}</dd></div>

@@ -449,7 +449,7 @@
         </div>
         ${field("note", "Note", "", { wide: true })}`,
       live(form) {
-        // A bill only says what the client wants. Money for it is added later with Add payment.
+        // A bill only says what the client wants. Money for it is added later with Receive payment.
         const bill = type(form) === "bill";
         $(".bill-part", form).hidden = !bill;
         $("[data-money]", form).hidden = bill;
@@ -502,7 +502,7 @@
     const client = Store.client(clientId);
     const recordId = id || Store.newId();
     open({
-      title: old ? "Edit payment" : `Add payment from ${client.name}`,
+      title: old ? "Edit payment" : `Receive payment from ${client.name}`,
       submit: "Save payment",
       body: `${accountField(client, old ? Store.accountId(old) : billId)}
         ${field("date", "Date received", old ? old.date : today(), { type: "date", required: true })}
@@ -737,8 +737,8 @@
         const { paid, toPay } = Store.payBills([...others, mine], account.paid).find((b) => b.id === recordId);
         return `<dl>
           <div><dt>Bill amount</dt><dd>${money(total)}</dd></div>
-          <div><dt>Paid from advance</dt><dd>${money(paid)}</dd></div>
-          <div><dt>Still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
+          <div><dt>Received from advance</dt><dd>${money(paid)}</dd></div>
+          <div><dt>Still to get</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
         </dl>${billTwin(form, recordId)}`;
       },
       save(form) {
@@ -1393,9 +1393,9 @@
 
   // What the client has to pay before and after the entry being typed.
   const dueFigure = (label, due) => `<div><dt>${label}</dt><dd class="${due < 0 ? "bad" : ""}">${window.Party.amountText(due)}</dd></div>`;
-  const liveDue = (before, after) => `<dl>${dueFigure("Still to pay before", before)}${dueFigure("Still to pay after", after)}</dl>`;
+  const liveDue = (before, after) => `<dl>${dueFigure("Still to get before", before)}${dueFigure("Still to get after", after)}</dl>`;
 
-  // "Still to pay before" in both forms. The first entry of a client asks for it. After that it is filled in
+  // "Still to get before" in both forms. The first entry of a client asks for it. After that it is filled in
   // from the entries before, and a note is needed when it is changed by hand.
   function beforePart(owner, old, recordId, bill) {
     const opens = !owner.entries.some((e) => !old || e.id !== old.id) || Boolean(old) && owner.entries[0].id === old.id;
@@ -1406,7 +1406,7 @@
     const isEdited = (form) => !opens && now(form) !== auto(form);
     return {
       now,
-      fields: `<div class="wide">${field("before", opens ? "How much does the client still have to pay from before?" : "Still to pay before",
+      fields: `<div class="wide">${field("before", opens ? "How much will you still get from this client from before?" : "Still to get before",
         opens && old ? old.before : "", { number: true, required: true, hint: " " })}</div>
         <div class="wide" data-reason>${field("reason", "Why is it changed?", old ? old.reason : "", { required: true })}</div>`,
       setup(form) {
@@ -1422,15 +1422,15 @@
       live(form) {
         const input = form.elements.before;
         if (!opens && !isTyped(form)) input.value = now(form);
-        $("small", input.parentElement).textContent = opens ? "Before this first entry. Type 0 if there is nothing to pay"
+        $("small", input.parentElement).textContent = opens ? "Before this first entry. Type 0 if there is nothing"
           : `${window.Party.amountText(auto(form))} from the entries before this one`;
         $("[data-reason]", form).hidden = !isEdited(form);
       },
       // Returns what to add to the entry, and the client when the starting amount is new.
       read(form) {
         const input = form.elements.before;
-        if (opens && !input.value.trim()) throw new Problem("Enter how much the client still has to pay from before. Type 0 if nothing.", input);
-        if (opens || isTyped(form)) amount(input, "Still to pay before");
+        if (opens && !input.value.trim()) throw new Problem("Enter how much you will still get from before. Type 0 if nothing.", input);
+        if (opens || isTyped(form)) amount(input, "Still to get before");
         const edited = isEdited(form);
         const entry = { adjust: edited ? Store.round(now(form) - auto(form)) : 0, reason: edited ? text(form, "reason", "A note about the change") : "" };
         const parties = opens && now(form) !== owner.opening ? [{ ...Store.data.parties.find((p) => p.id === owner.id), opening: now(form) }] : [];
@@ -1487,7 +1487,7 @@
     const after = (form) => Store.round(before.now(form) - (readNumber(form.elements.total.value) || 0));
     open({
       title: old ? "Edit less amount" : `Less amount for ${owner.name}`,
-      subtitle: old ? owner.name : "The client does not have to pay this amount",
+      subtitle: old ? owner.name : "You will not get this amount from the client",
       submit: "Save less amount",
       body: `${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
         ${before.fields}
@@ -1495,7 +1495,7 @@
         ${field("note", "Note", old ? old.note : "", { wide: true })}`,
       setup: before.setup,
       onRemove: old && { type: "ledger", id },
-      removeText: old && `Delete the less amount of ${money(old.less)} on ${date(old.date)}? The client then has to pay it again.`,
+      removeText: old && `Delete the less amount of ${money(old.less)} on ${date(old.date)}? You will then get it from the client again.`,
       live(form) {
         showWords(form);
         before.live(form);
@@ -1505,7 +1505,7 @@
         const day = text(form, "date", "Date");
         const { entry, parties } = before.read(form);
         const less = readTotal(form);
-        if (after(form) < 0) throw new Problem("This is more than the client still has to pay.", form.elements.total);
+        if (after(form) < 0) throw new Problem("This is more than you will still get from the client.", form.elements.total);
         window.Party.show(day);
         return {
           settled: true, go: window.Party.linkTo(partyId),
@@ -1522,7 +1522,7 @@
     const recordId = id || Store.newId();
     const before = beforePart(owner, old, recordId, 0);
     open({
-      title: old ? "Edit payment" : `Add payment from ${owner.name}`,
+      title: old ? "Edit payment" : `Receive payment from ${owner.name}`,
       subtitle: old ? owner.name : "",
       submit: "Save payment",
       body: `${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}

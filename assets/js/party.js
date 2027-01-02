@@ -6,14 +6,14 @@
   const Store = window.Store;
 
   const linkTo = (id) => `#/party-ledger/${encodeURIComponent(id)}`;
-  const FILTERS = { all: ["All", () => true], due: ["Still to pay", (p) => p.due > 0], clear: ["Nothing to pay", (p) => p.due <= 0] };
+  const FILTERS = { all: ["All", () => true], due: ["Still to get", (p) => p.due > 0], clear: ["Nothing to get", (p) => p.due <= 0] };
   let filter = "all";
   const ALL = "all";
   let shown = ""; // the chosen year, or ALL. Empty is this year.
 
   // Oldest first, and on one day the bills before the payments. "left" is what the client had to pay after that entry.
   const order = (a, b) => a.date.localeCompare(b.date) || Boolean(b.bill) - Boolean(a.bill);
-  // "auto" is what was still to pay before it, and "adjust" is added when someone changed that by hand.
+  // "auto" is what was still to get before it, and "adjust" is added when someone changed that by hand.
   // It starts with the "opening" amount typed in the client's first entry.
   function run(p, list) {
     let left = p.opening;
@@ -28,7 +28,7 @@
     const entries = run(p, Store.data.ledger);
     return { ...p, ...totals(entries), due: entries.length ? entries[entries.length - 1].left : p.opening, start: p.opening, first: true, known: true };
   }
-  // What is still to pay before an entry that is being typed.
+  // What is still to get before an entry that is being typed.
   function dueBefore(p, draft) {
     const list = Store.data.ledger.map((e) => (e.id === draft.id ? { ...e, ...draft } : e));
     if (!list.some((e) => e.id === draft.id)) list.push({ cash: 0, bank: 0, less: 0, adjust: 0, partyId: p.id, ...draft });
@@ -47,10 +47,10 @@
   // Every year with an entry, and this year.
   const years = () => [...new Set([thisYear(), ...Store.data.ledger.map(yearOf)])].sort().reverse();
   const year = () => (shown === ALL || years().includes(shown) ? shown : thisYear());
-  // The newest year shows what is still to pay now. An older one shows what was still to pay when it ended.
+  // The newest year shows what is still to get now. An older one shows what was still to get when it ended.
   const isNow = (y) => y === ALL || y === years()[0];
 
-  // The same client for one year. What was still to pay at the end of a year is what the next one starts with.
+  // The same client for one year. What was still to get at the end of a year is what the next one starts with.
   function inYear(p, y) {
     if (y === ALL) return p;
     const until = p.entries.filter((e) => yearOf(e) <= y);
@@ -70,7 +70,7 @@
   const inThat = (y) => (y === ALL ? "" : ` in ${esc(y)}`);
   const about = (p) => [p.phone, p.address].filter(Boolean).join(" · ");
   // A client who paid more than the bills has money left with us.
-  const dueText = (due) => (due < 0 ? `${money(-due)}<small>Paid extra</small>` : money(due));
+  const dueText = (due) => (due < 0 ? `${money(-due)}<small>Client paid extra</small>` : money(due));
 
   function rows(search) {
     const words = Store.key(search);
@@ -82,16 +82,16 @@
       return `<p class="empty">${!all.length ? Store.data.parties.length ? "No client had a bill or payment yet in this year." : "No clients yet. Press New client, then add the bills and payments inside it."
         : words ? "No client or bill matches your search in this list." : "No client in this list."}</p>`;
     }
-    return `<table class="clients">
-      <thead><tr><th>Client</th><th>Last entry</th><th class="n">Total bills</th><th class="n">Paid</th><th class="n">${isNow(year()) ? "Still to pay" : `Still to pay at end of ${esc(year())}`}</th>
+    return `<table class="clients owed">
+      <thead><tr><th>Client</th><th>Last entry</th><th class="n">Total bills</th><th class="n">Received</th><th class="n">${isNow(year()) ? "Still to get" : `Still to get at end of ${esc(year())}`}</th>
         <th><span class="sr">Action</span></th></tr></thead>
       <tbody>${found.map((p) => `<tr>
         <td class="who"><a href="${linkTo(p.id)}">${esc(p.name)}</a><small>${esc(about(p))}</small></td>
         <td class="last" data-label="Last entry">${p.entries.length ? date(p.entries[p.entries.length - 1].date) : "–"}</td>
         <td class="n" data-label="Total bills">${money(p.billed)}</td>
-        <td class="n" data-label="Paid">${money(p.paid)}${p.less ? `<small>${money(p.less)} less</small>` : ""}</td>
+        <td class="n" data-label="Received">${money(p.paid)}${p.less ? `<small>${money(p.less)} less</small>` : ""}</td>
         <td class="n key">${dueText(p.due)}</td>
-        <td class="act">${button("Add bill", "partyBill", { party: p.id }, "small")} ${button("Add payment", "partyPayment", { party: p.id }, "small")}</td></tr>`).join("")}</tbody></table>`;
+        <td class="act">${button("Add bill", "partyBill", { party: p.id }, "small")} ${button("Receive payment", "partyPayment", { party: p.id }, "small")}</td></tr>`).join("")}</tbody></table>`;
   }
 
   function listView(search) {
@@ -100,7 +100,7 @@
     const total = (pick) => Store.sum(all, pick);
     const get = owed(all);
     return `
-      <div class="title-row"><div><h1>Party Ledger</h1><p>What each client took, paid and still has to pay</p></div>
+      <div class="title-row"><div><h1>Party Ledger</h1><p>What each client took, what you received and what you will still get</p></div>
         <div class="actions">${button("New client", "party", {}, "primary")}</div></div>
       ${yearTabs()}
       <dl class="figures ${total((p) => p.less) ? "five" : ""}">
@@ -108,7 +108,7 @@
         <div><dt>Total bills${inThat(y)}</dt><dd>${money(total((p) => p.billed))}</dd></div>
         <div><dt>Received${inThat(y)}</dt><dd>${money(total((p) => p.paid))}</dd></div>
         ${total((p) => p.less) ? `<div><dt>Less amount${inThat(y)}</dt><dd>${money(total((p) => p.less))}</dd></div>` : ""}
-        <div><dt>Clients still to pay</dt><dd>${num(all.filter(FILTERS.due[1]).length)}</dd></div>
+        <div><dt>Clients who owe you</dt><dd>${num(all.filter(FILTERS.due[1]).length)}</dd></div>
       </dl>
       <section class="panel">
         <div class="toolbar"><div class="tabs" role="group" aria-label="Show clients">${Object.entries(FILTERS).map(([id, [label, test]]) =>
@@ -122,12 +122,12 @@
     const [way, numbers] = e.bill ? [`Bill ${e.billNo}`, ""] : e.less ? ["Less amount", ""] : paidWith(e);
     return `<tr>
       <td class="who"><b>${date(e.date)}</b></td>
-      <td data-label="${e.bill ? "Took products" : e.less ? "Not to pay" : "Payment"}">${esc(way)}${[numbers, e.note].filter(Boolean).map((t) => `<small>${esc(t)}</small>`).join("")}
-        ${e.adjust ? `<small><b>Edited</b> still to pay before, from ${amountText(e.auto)} to ${amountText(e.before)}: ${esc(e.reason)}</small>` : ""}
+      <td data-label="${e.bill ? "Took products" : e.less ? "Less" : "Payment"}">${esc(way)}${[numbers, e.note].filter(Boolean).map((t) => `<small>${esc(t)}</small>`).join("")}
+        ${e.adjust ? `<small><b>Edited</b> still to get before, from ${amountText(e.auto)} to ${amountText(e.before)}: ${esc(e.reason)}</small>` : ""}
         ${e.cash && e.bank ? `<small>${money(e.cash)} cash, ${money(e.bank)} bank</small>` : ""}${e.bill ? "" : window.Cheques.mark("ledger", e)}</td>
       <td class="n ${e.bill ? "" : "none"}" data-label="Bill amount">${e.bill ? money(e.bill) : "–"}</td>
-      <td class="n ${e.bill ? "none" : ""}" data-label="${e.less ? "Amount" : "Paid"}">${e.bill ? "–" : e.less ? `${money(e.less)}<small>Less</small>` : `${money(e.amount)}${Store.waitingCheque(e) ? "<small>Not counted yet</small>" : ""}`}</td>
-      <td class="n key" data-label="Still to pay">${dueText(e.left)}</td>
+      <td class="n ${e.bill ? "none" : ""}" data-label="${e.less ? "Amount" : "Received"}">${e.bill ? "–" : e.less ? `${money(e.less)}<small>Less</small>` : `${money(e.amount)}${Store.waitingCheque(e) ? "<small>Not counted yet</small>" : ""}`}</td>
+      <td class="n key" data-label="Still to get">${dueText(e.left)}</td>
       <td class="act">${button("Edit", e.bill ? "partyBill" : e.less ? "partyLess" : "partyPayment", { party: p.id, id: e.id }, "link")}</td></tr>`;
   }
 
@@ -135,8 +135,8 @@
 
   // The first line of a year: what the client still had to pay from before.
   const startRow = (p, y) => `<tr>
-      <td class="who"><b>${p.first ? "At the start" : `Before ${esc(y)}`}</b></td><td data-label="Details">${p.first ? "Still to pay before the first entry" : "From the years before"}</td>
-      <td class="n none">–</td><td class="n none">–</td><td class="n key" data-label="Still to pay">${dueText(p.start)}</td><td class="act"></td></tr>`;
+      <td class="who"><b>${p.first ? "At the start" : `Before ${esc(y)}`}</b></td><td data-label="Details">${p.first ? "Still to get before the first entry" : "From the years before"}</td>
+      <td class="n none">–</td><td class="n none">–</td><td class="n key" data-label="Still to get">${dueText(p.start)}</td><td class="act"></td></tr>`;
 
   function partyView(whole) {
     const y = year();
@@ -145,20 +145,20 @@
     const at = isNow(y) ? "" : ` at the end of ${esc(y)}`;
     return `<a class="back" href="#/party-ledger">All clients</a>
       <div class="title-row"><div><h1>${esc(p.name)}</h1><p>${esc(about(p)) || "No number or address saved"}</p></div>
-        <div class="actions">${button("Edit client", "party", { id: p.id })}${button("Less amount", "partyLess", { party: p.id })}${button("Add payment", "partyPayment", { party: p.id })}${button("Add bill", "partyBill", { party: p.id }, "primary")}</div></div>
+        <div class="actions">${button("Edit client", "party", { id: p.id })}${button("Less amount", "partyLess", { party: p.id })}${button("Receive payment", "partyPayment", { party: p.id })}${button("Add bill", "partyBill", { party: p.id }, "primary")}</div></div>
       ${yearTabs()}
       <dl class="figures ${["", "five", "six"][(before ? 1 : 0) + (p.less ? 1 : 0)]}">
-        <div class="lead"><dt>${p.due < 0 ? "Paid extra" : "Still to pay"}${at}</dt><dd>${money(Math.abs(p.due))}</dd><dd class="aside">${inWords(Math.abs(p.due))}</dd></div>
-        ${!before ? "" : `<div><dt>${p.start < 0 ? "Paid extra" : "To pay"} from before</dt><dd>${money(Math.abs(p.start))}</dd></div>`}
+        <div class="lead"><dt>${p.due < 0 ? "Client paid extra" : "Still to get"}${at}</dt><dd>${money(Math.abs(p.due))}</dd><dd class="aside">${inWords(Math.abs(p.due))}</dd></div>
+        ${!before ? "" : `<div><dt>${p.start < 0 ? "Client paid extra" : "To get"} from before</dt><dd>${money(Math.abs(p.start))}</dd></div>`}
         <div><dt>Total bills${inThat(y)}</dt><dd>${money(p.billed)}</dd></div>
         ${p.less ? `<div><dt>Less amount${inThat(y)}</dt><dd>${money(p.less)}</dd></div>` : ""}
-        <div><dt>Paid by cash</dt><dd>${money(p.cash)}</dd></div>
-        <div><dt>Paid by bank</dt><dd>${money(p.bank)}</dd></div>
+        <div><dt>Received by cash</dt><dd>${money(p.cash)}</dd></div>
+        <div><dt>Received by bank</dt><dd>${money(p.bank)}</dd></div>
       </dl>
       ${window.Cheques.notice(p.payments)}
       <section class="panel"><div class="toolbar"><h2>Bills and payments${inThat(y)}</h2></div>
       ${!p.entries.length && !p.start ? `<p class="empty">Nothing here yet${inThat(y)}. Press Add bill when the client takes products.</p>` : `<table class="clients invested party">
-        <thead><tr><th>Date</th><th>Details</th><th class="n">Bill amount</th><th class="n">Paid</th><th class="n">Still to pay</th><th><span class="sr">Action</span></th></tr></thead>
+        <thead><tr><th>Date</th><th>Details</th><th class="n">Bill amount</th><th class="n">Received</th><th class="n">Still to get</th><th><span class="sr">Action</span></th></tr></thead>
         <tbody>${p.start ? startRow(p, y) : ""}${p.entries.map((e) => entryRow(p, e)).join("")}</tbody></table>`}</section>`;
   }
 
