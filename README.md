@@ -119,7 +119,8 @@ saved client or any other person. The number and address are optional. For a sav
 
 **Party Ledger** keeps what each client took, what they paid and what they still have to pay. A bill has only its date, bill no and
 total amount. A payment can be by cash, bank or both. The list runs by date and shows what was still to pay after each entry. A
-client who paid more than the bills shows as **Paid extra**. This ledger is separate from Due delivery, Bills and the sales on
+client who paid more than the bills shows as **Paid extra**. The entries are sorted by the year of their date. What is still to pay
+at the end of a year is carried into the next one, and an older year shows what was still to pay when it ended. This ledger is separate from Due delivery, Bills and the sales on
 Home, so do not enter the same bill in both. It is saved in the **Party Ledger Clients** and **Party Ledger** tabs.
 
 **Company** keeps the companies you invest in, with owner, number, address and a note, in the **Companies** tab. A change

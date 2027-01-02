@@ -1421,6 +1421,7 @@
         const day = text(form, "date", "Date");
         const billNo = text(form, "billNo", "Bill no");
         const bill = readTotal(form);
+        window.Party.show(day);
         return {
           settled: true, go: window.Party.linkTo(partyId),
           records: { ledger: [{ ...NOT_PAID, id: recordId, partyId, date: day, billNo, bill, amount: 0, words: inWords(bill), note: "" }] }
@@ -1453,10 +1454,15 @@
         const now = !waits ? readNumber(f.total.value) || 0 : both(form) ? readNumber(f.cash.value) || 0 : 0;
         return split + liveDue(before, Store.round(before - now));
       },
-      save: (form) => ({
-        settled: true, go: window.Party.linkTo(partyId),
-        records: { ledger: [{ id: recordId, partyId, date: text(form, "date", "Date"), billNo: "", bill: 0, ...readSplit(form), note: text(form, "note") }] }
-      })
+      save(form) {
+        const day = text(form, "date", "Date");
+        const paid = readSplit(form);
+        window.Party.show(day);
+        return {
+          settled: true, go: window.Party.linkTo(partyId),
+          records: { ledger: [{ id: recordId, partyId, date: day, billNo: "", bill: 0, ...paid, note: text(form, "note") }] }
+        };
+      }
     });
   }
 

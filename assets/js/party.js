@@ -2,12 +2,14 @@
 (function () {
   "use strict";
 
-  const { esc, num, money, date, inWords, paidWith, button } = window.UI;
+  const { esc, num, money, date, today, inWords, paidWith, button } = window.UI;
   const Store = window.Store;
 
   const linkTo = (id) => `#/party-ledger/${encodeURIComponent(id)}`;
   const FILTERS = { all: ["All", () => true], due: ["Still to pay", (p) => p.due > 0], clear: ["Nothing to pay", (p) => p.due <= 0] };
   let filter = "all";
+  const ALL = "all";
+  let shown = ""; // the chosen year, or ALL. Empty is this year.
 
   // Oldest first, and on one day the bills before the payments. "left" is what the client had to pay after that entry.
   const order = (a, b) => a.date.localeCompare(b.date) || Boolean(b.bill) - Boolean(a.bill);
@@ -17,28 +19,56 @@
       left = Store.round(left + (e.bill || -Store.counted(e).amount));
       return { ...e, left };
     });
+    return { ...p, ...totals(entries), due: left, start: 0, known: true };
+  }
+  function totals(entries) {
     const payments = entries.filter((e) => !e.bill);
     const total = (part) => Store.sum(payments, (e) => Store.counted(e)[part]);
-    return { ...p, entries, payments, billed: Store.sum(entries, (e) => e.bill), paid: total("amount"), cash: total("cash"), bank: total("bank"), due: left };
+    return { entries, payments, billed: Store.sum(entries, (e) => e.bill), paid: total("amount"), cash: total("cash"), bank: total("bank") };
   }
   const parties = () => Store.data.parties.map(withTotals);
   const party = (id) => parties().find((p) => p.id === id);
+
+  const yearOf = (e) => e.date.slice(0, 4);
+  const thisYear = () => today().slice(0, 4);
+  // Every year with an entry, and this year.
+  const years = () => [...new Set([thisYear(), ...Store.data.ledger.map(yearOf)])].sort().reverse();
+  const year = () => (shown === ALL || years().includes(shown) ? shown : thisYear());
+  // The newest year shows what is still to pay now. An older one shows what was still to pay when it ended.
+  const isNow = (y) => y === ALL || y === years()[0];
+
+  // The same client for one year. What was still to pay at the end of a year is what the next one starts with.
+  function inYear(p, y) {
+    if (y === ALL) return p;
+    const until = p.entries.filter((e) => yearOf(e) <= y);
+    const earlier = until.filter((e) => yearOf(e) < y).pop();
+    return {
+      ...p, ...totals(until.filter((e) => yearOf(e) === y)), start: earlier ? earlier.left : 0,
+      due: until.length ? until[until.length - 1].left : 0, known: until.length > 0 || isNow(y)
+    };
+  }
+  // An older year leaves out the clients who had nothing in the ledger yet.
+  const listed = () => parties().map((p) => inYear(p, year())).filter((p) => p.known);
+
+  const yearTabs = () => `<div class="tabs kinds" role="group" aria-label="Ledger of year">${[...years(), ALL].map((y) =>
+    `<button type="button" data-party-year="${esc(y)}" aria-pressed="${y === year()}">${y === ALL ? "All years" : esc(y)}</button>`).join("")}</div>`;
+  const inThat = (y) => (y === ALL ? "" : ` in ${esc(y)}`);
   const about = (p) => [p.phone, p.address].filter(Boolean).join(" · ");
   // A client who paid more than the bills has money left with us.
   const dueText = (due) => (due < 0 ? `${money(-due)}<small>Paid extra</small>` : money(due));
 
   function rows(search) {
     const words = Store.key(search);
-    const all = parties();
+    const all = listed();
     const found = all.filter(FILTERS[filter][1])
       .filter((p) => !words || [p.name, about(p), ...p.entries.map((e) => e.billNo)].some((v) => Store.key(v).includes(words)))
       .sort((a, b) => b.due - a.due || a.name.localeCompare(b.name));
     if (!found.length) {
-      return `<p class="empty">${!all.length ? "No clients yet. Press New client, then add the bills and payments inside it."
+      return `<p class="empty">${!all.length ? Store.data.parties.length ? "No client had a bill or payment yet in this year." : "No clients yet. Press New client, then add the bills and payments inside it."
         : words ? "No client or bill matches your search in this list." : "No client in this list."}</p>`;
     }
     return `<table class="clients">
-      <thead><tr><th>Client</th><th>Last entry</th><th class="n">Total bills</th><th class="n">Paid</th><th class="n">Still to pay</th>
+      <thead><tr><th>Client</th><th>Last entry</th><th class="n">Total bills</th><th class="n">Paid</th><th class="n">${isNow(year()) ? "Still to pay" : `Still to pay at end of ${esc(year())}`}</th>
         <th><span class="sr">Action</span></th></tr></thead>
       <tbody>${found.map((p) => `<tr>
         <td class="who"><a href="${linkTo(p.id)}">${esc(p.name)}</a><small>${esc(about(p))}</small></td>
@@ -50,15 +80,18 @@
   }
 
   function listView(search) {
-    const all = parties();
+    const y = year();
+    const all = listed();
     const total = (pick) => Store.sum(all, pick);
+    const get = owed(all);
     return `
       <div class="title-row"><div><h1>Party Ledger</h1><p>What each client took, paid and still has to pay</p></div>
         <div class="actions">${button("New client", "party", {}, "primary")}</div></div>
+      ${yearTabs()}
       <dl class="figures">
-        <div class="lead"><dt>Still to get from clients</dt><dd>${money(toGet())}</dd><dd class="aside">${inWords(toGet())}</dd></div>
-        <div><dt>Total bills</dt><dd>${money(total((p) => p.billed))}</dd></div>
-        <div><dt>Received</dt><dd>${money(total((p) => p.paid))}</dd></div>
+        <div class="lead"><dt>${isNow(y) ? "Still to get from clients" : `Still to get at the end of ${esc(y)}`}</dt><dd>${money(get)}</dd><dd class="aside">${inWords(get)}</dd></div>
+        <div><dt>Total bills${inThat(y)}</dt><dd>${money(total((p) => p.billed))}</dd></div>
+        <div><dt>Received${inThat(y)}</dt><dd>${money(total((p) => p.paid))}</dd></div>
         <div><dt>Clients still to pay</dt><dd>${num(all.filter(FILTERS.due[1]).length)}</dd></div>
       </dl>
       <section class="panel">
@@ -81,27 +114,45 @@
       <td class="act">${button("Edit", e.bill ? "partyBill" : "partyPayment", { party: p.id, id: e.id }, "link")}</td></tr>`;
   }
 
-  function partyView(p) {
+  // The first line of a year: what the client still had to pay from before.
+  const startRow = (p, y) => `<tr>
+      <td class="who"><b>Before ${esc(y)}</b></td><td data-label="Details">From the years before</td>
+      <td class="n none">–</td><td class="n none">–</td><td class="n key" data-label="Still to pay">${dueText(p.start)}</td><td class="act"></td></tr>`;
+
+  function partyView(whole) {
+    const y = year();
+    const p = inYear(whole, y);
+    const at = isNow(y) ? "" : ` at the end of ${esc(y)}`;
     return `<a class="back" href="#/party-ledger">All clients</a>
       <div class="title-row"><div><h1>${esc(p.name)}</h1><p>${esc(about(p)) || "No number or address saved"}</p></div>
         <div class="actions">${button("Edit client", "party", { id: p.id })}${button("Add payment", "partyPayment", { party: p.id })}${button("Add bill", "partyBill", { party: p.id }, "primary")}</div></div>
-      <dl class="figures">
-        <div class="lead"><dt>${p.due < 0 ? "Paid extra" : "Still to pay"}</dt><dd>${money(Math.abs(p.due))}</dd><dd class="aside">${inWords(Math.abs(p.due))}</dd></div>
-        <div><dt>Total bills</dt><dd>${money(p.billed)}</dd></div>
+      ${yearTabs()}
+      <dl class="figures ${y === ALL ? "" : "five"}">
+        <div class="lead"><dt>${p.due < 0 ? "Paid extra" : "Still to pay"}${at}</dt><dd>${money(Math.abs(p.due))}</dd><dd class="aside">${inWords(Math.abs(p.due))}</dd></div>
+        ${y === ALL ? "" : `<div><dt>${p.start < 0 ? "Paid extra" : "To pay"} from before</dt><dd>${money(Math.abs(p.start))}</dd></div>`}
+        <div><dt>Total bills${inThat(y)}</dt><dd>${money(p.billed)}</dd></div>
         <div><dt>Paid by cash</dt><dd>${money(p.cash)}</dd></div>
         <div><dt>Paid by bank</dt><dd>${money(p.bank)}</dd></div>
       </dl>
       ${window.Cheques.notice(p.payments)}
-      <section class="panel"><div class="toolbar"><h2>Bills and payments</h2></div>
-      ${!p.entries.length ? `<p class="empty">Nothing here yet. Press Add bill when the client takes products.</p>` : `<table class="clients invested party">
+      <section class="panel"><div class="toolbar"><h2>Bills and payments${inThat(y)}</h2></div>
+      ${!p.entries.length && !p.start ? `<p class="empty">Nothing here yet${inThat(y)}. Press Add bill when the client takes products.</p>` : `<table class="clients invested party">
         <thead><tr><th>Date</th><th>Details</th><th class="n">Bill amount</th><th class="n">Paid</th><th class="n">Still to pay</th><th><span class="sr">Action</span></th></tr></thead>
-        <tbody>${p.entries.map((e) => entryRow(p, e)).join("")}</tbody></table>`}</section>`;
+        <tbody>${p.start ? startRow(p, y) : ""}${p.entries.map((e) => entryRow(p, e)).join("")}</tbody></table>`}</section>`;
   }
 
   // Money still to come from every client. One client's extra payment does not lower what another has to pay.
-  const toGet = () => Store.sum(parties(), (p) => Math.max(0, p.due));
+  const owed = (list) => Store.sum(list, (p) => Math.max(0, p.due));
+  const toGet = () => owed(parties());
 
   document.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-party-year]");
+    if (tab) {
+      shown = tab.dataset.partyYear;
+      window.App.render();
+      window.UI.$(`[data-party-year="${shown}"]`).focus();
+      return;
+    }
     const choice = event.target.closest("[data-party-filter]");
     if (!choice) return;
     filter = choice.dataset.partyFilter;
@@ -109,5 +160,8 @@
     window.UI.$(`[data-party-filter="${filter}"]`).focus();
   });
 
-  window.Party = { rows, linkTo, party, toGet, view: (id, search) => (party(id) ? partyView(party(id)) : listView(search)) };
+  // Opens the year of an entry that was just saved. "All years" stays as it is.
+  const show = (day) => { if (year() !== ALL) shown = day.slice(0, 4); };
+
+  window.Party = { rows, linkTo, party, toGet, show, view: (id, search) => (party(id) ? partyView(party(id)) : listView(search)) };
 })();
