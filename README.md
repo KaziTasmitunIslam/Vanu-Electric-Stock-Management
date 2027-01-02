@@ -100,7 +100,8 @@ separate from sales and advances, and is saved in the **Investment Companies**, 
 sold on each chalan. For the first entry you type how many you had before. After that, each day starts with what was left on the
 entry before it. You can change that number, but then you must write why, and the note is saved. If you correct an older day, the
 days after it are counted again, up to a day where the number was typed by hand. Cartons are counted as pieces. A product can also
-be counted in sets, chosen in its first entry. If the day already has an entry, a new one is added to it. Stock is separate from
+be counted in sets, chosen in its first entry. The entries are sorted by the year of their date. What is left at the end of a year
+is what the next year starts with. An older year shows what was left when it ended. If the day already has an entry, a new one is added to it. Stock is separate from
 Due delivery: a chalan there does not change the stock by itself. It is saved in the **Stock** tab.
 
 **Cheques** lists every payment by bank that has a cheque no: advances and cashback in Due delivery, investments and money back,

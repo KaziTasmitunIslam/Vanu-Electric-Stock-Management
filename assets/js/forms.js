@@ -1385,7 +1385,7 @@
 
   // One day of one product. A new entry on a day that already has one is added to it.
   function stock({ id, product: productId }) {
-    const { one, before, sumOf, count, linkTo } = window.Stock;
+    const { one, before, sumOf, count, linkTo, show } = window.Stock;
     const product = one(productId);
     const old = id ? product.days.find((d) => d.id === id) : null;
     const recordId = id || Store.newId();
@@ -1485,6 +1485,7 @@
         // The first carton size typed for a product is kept in the catalog.
         const size = (items.find((i) => i.perCarton) || {}).perCarton;
         const catalog = size && !product.perCarton ? [{ ...Store.product(productId), perCarton: size }] : [];
+        show(day);
         return { own: { stock: [record] }, records: { stock: [record], catalog }, go: linkTo(productId) };
       }
     });
