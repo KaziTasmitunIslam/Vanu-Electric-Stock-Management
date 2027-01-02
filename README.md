@@ -45,6 +45,9 @@ password and no client data in it. Never write the password in any of these file
 
 ## Daily use
 
+The top menu has the main sections. **Cheques**, **Extra Payments**, **Clients**, **Company** and **Catalog** are inside **More**.
+To move a section in or out of More, move its line in `index.html`.
+
 | When this happens | Do this |
 | --- | --- |
 | A client pays and will choose products later | **New advance > Open advance** |

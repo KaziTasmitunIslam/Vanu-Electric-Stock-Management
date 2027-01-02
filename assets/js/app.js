@@ -590,6 +590,10 @@
       if (a.hash === `#/${section()}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
+    // More also says which of its sections is open.
+    const inside = $("#more a[aria-current]");
+    $("#more summary").textContent = inside ? `More: ${inside.textContent}` : "More";
+    $("#more").classList.toggle("current", Boolean(inside));
     // The browser suggests this as the file name when an invoice is saved as PDF.
     document.title = `${invoice ? `Bill ${invoice.billNo} ${invoice.client.name}` : signedIn && client ? client.name : TITLES[section()]} · Vanu Electric`;
     const options = (clients) => clients.map((c) => `<option value="${esc(c.name)}">${esc(c.phone)}</option>`).join("");
@@ -718,6 +722,16 @@
       submit.disabled = false;
       submit.textContent = "Sign in";
     }
+  });
+
+  // The More menu closes after a choice, a click anywhere else, leaving it with Tab, or Escape.
+  const more = $("#more");
+  document.addEventListener("click", (event) => { if (!event.target.closest("#more summary")) more.open = false; });
+  more.addEventListener("focusout", (event) => { if (event.relatedTarget && !more.contains(event.relatedTarget)) more.open = false; });
+  more.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !more.open) return;
+    more.open = false;
+    $("summary", more).focus();
   });
 
   window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); view.focus({ preventScroll: true }); });
