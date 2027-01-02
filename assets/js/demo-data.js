@@ -59,14 +59,15 @@ window.VANU_DEMO = function () {
       { id: "demo-x3", payeeId: "demo-n2", date: "2026-12-15", amount: 12000, cash: 2000, bank: 10000, bankName: "City Bank", accountNo: "", chequeNo: "0000321", chequePassed: "No", note: "" }
     ],
     parties: [
-      { id: "demo-l1", name: "Karim Hardware", phone: "01700-000003", address: "" },
+      { id: "demo-l1", name: "Karim Hardware", phone: "01700-000003", address: "", opening: 8000 },
       { id: "demo-l2", name: "Shapla Enterprise", phone: "01700-000004", address: "Sample address 4" }
     ],
     ledger: [
       { id: "demo-y1", partyId: "demo-l1", date: "2026-12-03", billNo: "2201", bill: 45000, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
       { id: "demo-y2", partyId: "demo-l1", date: "2026-12-10", billNo: "", bill: 0, amount: 20000, cash: 20000, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
-      { id: "demo-y3", partyId: "demo-l1", date: "2026-12-18", billNo: "2214", bill: 32500, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-y3", partyId: "demo-l1", date: "2026-12-18", billNo: "2214", bill: 32500, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "", adjust: 500, reason: "An old repair bill was not entered" },
       { id: "demo-y4", partyId: "demo-l1", date: "2026-12-27", billNo: "", bill: 0, amount: 30000, cash: 5000, bank: 25000, bankName: "City Bank", accountNo: "", chequeNo: "0000777", chequePassed: "No", note: "" },
+      { id: "demo-y7", partyId: "demo-l1", date: "2026-12-29", billNo: "", bill: 0, less: 1000, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "Regular client" },
       { id: "demo-y5", partyId: "demo-l2", date: "2026-12-14", billNo: "2209", bill: 18000, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
       { id: "demo-y6", partyId: "demo-l2", date: "2026-12-20", billNo: "", bill: 0, amount: 18000, cash: 18000, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" }
     ],

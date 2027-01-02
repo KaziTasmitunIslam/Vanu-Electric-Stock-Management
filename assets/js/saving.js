@@ -24,7 +24,7 @@
     goods: (r) => (r.client ? `Payment by ${r.client} on bill ${r.billNo}` : `Products on bill ${r.billNo}`),
     extras: (r) => `Extra payment of ${money(r.amount)}, ${date(r.date)}`,
     payees: (r) => `Extra payments to ${r.name}`,
-    ledger: (r) => (r.bill ? `Bill ${r.billNo} of ${money(r.bill)}` : `Payment of ${money(r.amount)}, ${date(r.date)}`),
+    ledger: (r) => (r.bill ? `Bill ${r.billNo} of ${money(r.bill)}` : r.less ? `Less ${money(r.less)}, ${date(r.date)}` : `Payment of ${money(r.amount)}, ${date(r.date)}`),
     parties: (r) => `Party Ledger of ${r.name}`,
     investments: (r) => `${{ Returned: "Money returned", Cashback: "Cashback" }[r.kind] || "Investment"} of ${money(r.amount)}, ${date(r.date)}`,
     firms: (r) => `Company ${r.name}`,

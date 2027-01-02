@@ -1385,46 +1385,131 @@
         const detail = (k) => (known ? known[k] || "" : text(form, k));
         return {
           settled: true, go: window.Party.linkTo(recordId),
-          records: { parties: [{ id: recordId, name, phone: detail("phone"), address: detail("address") }] }
+          records: { parties: [{ id: recordId, name, phone: detail("phone"), address: detail("address"), opening: old ? old.opening : 0 }] }
         };
       }
     });
   }
 
   // What the client has to pay before and after the entry being typed.
-  const dueFigure = (label, due) => `<div><dt>${label}</dt><dd class="${due < 0 ? "bad" : ""}">${due < 0 ? `${money(-due)} extra` : money(due)}</dd></div>`;
+  const dueFigure = (label, due) => `<div><dt>${label}</dt><dd class="${due < 0 ? "bad" : ""}">${window.Party.amountText(due)}</dd></div>`;
   const liveDue = (before, after) => `<dl>${dueFigure("Still to pay before", before)}${dueFigure("Still to pay after", after)}</dl>`;
+
+  // "Still to pay before" in both forms. The first entry of a client asks for it. After that it is filled in
+  // from the entries before, and a note is needed when it is changed by hand.
+  function beforePart(owner, old, recordId, bill) {
+    const opens = !owner.entries.some((e) => !old || e.id !== old.id) || Boolean(old) && owner.entries[0].id === old.id;
+    let change = old ? old.adjust : 0; // what was changed by hand earlier
+    const isTyped = (form) => form.elements.before.dataset.typed !== undefined;
+    const auto = (form) => window.Party.dueBefore(owner, { id: recordId, date: form.elements.date.value, bill });
+    const now = (form) => (opens || isTyped(form) ? readNumber(form.elements.before.value) || 0 : Store.round(auto(form) + change));
+    const isEdited = (form) => !opens && now(form) !== auto(form);
+    return {
+      now,
+      fields: `<div class="wide">${field("before", opens ? "How much does the client still have to pay from before?" : "Still to pay before",
+        opens && old ? old.before : "", { number: true, required: true, hint: " " })}</div>
+        <div class="wide" data-reason>${field("reason", "Why is it changed?", old ? old.reason : "", { required: true })}</div>`,
+      setup(form) {
+        const input = form.elements.before;
+        input.addEventListener("input", () => { input.dataset.typed = ""; });
+        // Leaving it empty brings back the calculated amount.
+        input.addEventListener("change", () => {
+          if (opens || input.value.trim()) return;
+          delete input.dataset.typed;
+          change = 0;
+        });
+      },
+      live(form) {
+        const input = form.elements.before;
+        if (!opens && !isTyped(form)) input.value = now(form);
+        $("small", input.parentElement).textContent = opens ? "Before this first entry. Type 0 if there is nothing to pay"
+          : `${window.Party.amountText(auto(form))} from the entries before this one`;
+        $("[data-reason]", form).hidden = !isEdited(form);
+      },
+      // Returns what to add to the entry, and the client when the starting amount is new.
+      read(form) {
+        const input = form.elements.before;
+        if (opens && !input.value.trim()) throw new Problem("Enter how much the client still has to pay from before. Type 0 if nothing.", input);
+        if (opens || isTyped(form)) amount(input, "Still to pay before");
+        const edited = isEdited(form);
+        const entry = { adjust: edited ? Store.round(now(form) - auto(form)) : 0, reason: edited ? text(form, "reason", "A note about the change") : "" };
+        const parties = opens && now(form) !== owner.opening ? [{ ...Store.data.parties.find((p) => p.id === owner.id), opening: now(form) }] : [];
+        return { entry, parties };
+      }
+    };
+  }
 
   // A bill for products the client took. Only the bill no and its total are kept.
   function partyBill({ id, party: partyId }) {
     const owner = window.Party.party(partyId);
     const old = id ? owner.entries.find((e) => e.id === id) : null;
     const recordId = id || Store.newId();
-    const before = Store.round(owner.due - (old ? old.bill : 0));
+    const before = beforePart(owner, old, recordId, 1);
     open({
       title: old ? "Edit bill" : `Add bill for ${owner.name}`,
       subtitle: old ? owner.name : "",
       submit: "Save bill",
       body: `${field("date", "Date the client took the products", old ? old.date : today(), { type: "date", required: true })}
         ${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}
+        ${before.fields}
         ${field("total", "Total amount of the bill", old ? old.bill : "", { number: true, required: true, wide: true, hint: WORDS })}`,
       onRemove: old && { type: "ledger", id },
       removeText: old && `Delete bill ${old.billNo} of ${money(old.bill)}?`,
+      setup: before.setup,
       live(form) {
         showWords(form);
+        before.live(form);
         const typed = Store.key(form.elements.billNo.value);
         const twin = typed && owner.entries.find((e) => e.id !== id && e.bill && Store.key(e.billNo) === typed);
-        return `${liveDue(before, Store.round(before + (readNumber(form.elements.total.value) || 0)))}
+        return `${liveDue(before.now(form), Store.round(before.now(form) + (readNumber(form.elements.total.value) || 0)))}
           ${twin ? `<ul class="warnings"><li>Bill ${esc(twin.billNo)} is already here for this client.</li></ul>` : ""}`;
       },
       save(form) {
         const day = text(form, "date", "Date");
         const billNo = text(form, "billNo", "Bill no");
+        const { entry, parties } = before.read(form);
         const bill = readTotal(form);
         window.Party.show(day);
         return {
           settled: true, go: window.Party.linkTo(partyId),
-          records: { ledger: [{ ...NOT_PAID, id: recordId, partyId, date: day, billNo, bill, amount: 0, words: inWords(bill), note: "" }] }
+          records: { parties, ledger: [{ ...NOT_PAID, id: recordId, partyId, date: day, billNo, bill, amount: 0, words: inWords(bill), note: "", ...entry }] }
+        };
+      }
+    });
+  }
+
+  // An amount the client no longer has to pay. No money moves.
+  function partyLess({ id, party: partyId }) {
+    const owner = window.Party.party(partyId);
+    const old = id ? owner.entries.find((e) => e.id === id) : null;
+    const recordId = id || Store.newId();
+    const before = beforePart(owner, old, recordId, 0);
+    const after = (form) => Store.round(before.now(form) - (readNumber(form.elements.total.value) || 0));
+    open({
+      title: old ? "Edit less amount" : `Less amount for ${owner.name}`,
+      subtitle: old ? owner.name : "The client does not have to pay this amount",
+      submit: "Save less amount",
+      body: `${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
+        ${before.fields}
+        ${field("total", "How much less", old ? old.less : "", { number: true, required: true, wide: true, hint: WORDS })}
+        ${field("note", "Note", old ? old.note : "", { wide: true })}`,
+      setup: before.setup,
+      onRemove: old && { type: "ledger", id },
+      removeText: old && `Delete the less amount of ${money(old.less)} on ${date(old.date)}? The client then has to pay it again.`,
+      live(form) {
+        showWords(form);
+        before.live(form);
+        return liveDue(before.now(form), after(form));
+      },
+      save(form) {
+        const day = text(form, "date", "Date");
+        const { entry, parties } = before.read(form);
+        const less = readTotal(form);
+        if (after(form) < 0) throw new Problem("This is more than the client still has to pay.", form.elements.total);
+        window.Party.show(day);
+        return {
+          settled: true, go: window.Party.linkTo(partyId),
+          records: { parties, ledger: [{ ...NOT_PAID, id: recordId, partyId, date: day, billNo: "", bill: 0, less, amount: 0, words: inWords(less), note: text(form, "note"), ...entry }] }
         };
       }
     });
@@ -1435,32 +1520,36 @@
     const owner = window.Party.party(partyId);
     const old = id ? owner.entries.find((e) => e.id === id) : null;
     const recordId = id || Store.newId();
-    const before = Store.round(owner.due + (old ? Store.counted(old).amount : 0));
+    const before = beforePart(owner, old, recordId, 0);
     open({
       title: old ? "Edit payment" : `Add payment from ${owner.name}`,
       subtitle: old ? owner.name : "",
       submit: "Save payment",
       body: `${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
+        ${before.fields}
         ${amountField(old ? old.amount : "")}
         ${paidBy(old || undefined)}
         ${field("note", "Note", old ? old.note : "", { wide: true })}`,
+      setup: before.setup,
       onRemove: old && { type: "ledger", id },
       removeText: old && `Delete the payment of ${money(old.amount)} on ${date(old.date)}?`,
       live(form) {
         showWords(form);
+        before.live(form);
         const split = liveSplit(form);
         const f = form.elements;
         const waits = f.byBank.checked && f.chequeNo.value.trim() && f.chequePassed.value !== "Yes";
         const now = !waits ? readNumber(f.total.value) || 0 : both(form) ? readNumber(f.cash.value) || 0 : 0;
-        return split + liveDue(before, Store.round(before - now));
+        return split + liveDue(before.now(form), Store.round(before.now(form) - now));
       },
       save(form) {
         const day = text(form, "date", "Date");
+        const { entry, parties } = before.read(form);
         const paid = readSplit(form);
         window.Party.show(day);
         return {
           settled: true, go: window.Party.linkTo(partyId),
-          records: { ledger: [{ id: recordId, partyId, date: day, billNo: "", bill: 0, ...paid, note: text(form, "note") }] }
+          records: { parties, ledger: [{ id: recordId, partyId, date: day, billNo: "", bill: 0, ...paid, note: text(form, "note"), ...entry }] }
         };
       }
     });
@@ -1615,5 +1704,5 @@
     });
   }
 
-  window.Forms = { party, partyBill, partyPayment, stock, payee, extra, company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
+  window.Forms = { party, partyBill, partyLess, partyPayment, stock, payee, extra, company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
 })();

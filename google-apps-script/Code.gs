@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 24; // the website checks this to know what the script can store
+var VERSION = 26; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -152,20 +152,25 @@ var TABLES = {
   // The website's Party Ledger section: the clients in it.
   parties: {
     sheet: 'Party Ledger Clients',
-    cols: { id: 'Party ID', name: 'Client', phone: 'Number', address: 'Address' },
-    nums: [],
-    autoCreate: true
+    // "To Pay at Start" is what the client already had to pay before the first entry.
+    cols: { id: 'Party ID', name: 'Client', phone: 'Number', address: 'Address', opening: 'To Pay at Start' },
+    nums: ['opening'],
+    autoCreate: true,
+    added: { opening: '' }
   },
-  // What they took and paid. A row has either a Bill No and Bill Amount, or a Paid Amount.
+  // What they took and paid. A row has a Bill No and Bill Amount, or a Paid Amount, or a Less Amount (money
+  // the client no longer has to pay).
+  // "Changed By" is added to what was still to pay before this row, when someone changed that by hand.
   ledger: {
     sheet: 'Party Ledger',
     cols: {
       id: 'Entry ID', name: 'Client', date: 'Date', billNo: 'Bill No', bill: 'Bill Amount', amount: 'Paid Amount', words: 'In Words',
       cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No',
-      chequePassed: 'Cheque Passed', note: 'Note', partyId: 'Party ID'
+      chequePassed: 'Cheque Passed', note: 'Note', partyId: 'Party ID', adjust: 'Changed By', reason: 'Change Note', less: 'Less Amount'
     },
-    nums: ['bill', 'amount', 'cash', 'bank'],
-    autoCreate: true
+    nums: ['bill', 'amount', 'cash', 'bank', 'adjust', 'less'],
+    autoCreate: true,
+    added: { adjust: '', reason: '', less: '' }
   },
   // The Stock section: one entry per product and day, with one row for each chalan that added or sold some.
   // "Stock Before" and "In Stock" are on the first row of an entry and are kept right by refreshStock_().
@@ -674,7 +679,8 @@ function save_(records) {
   });
   ledger.forEach(function (e) {
     // The amounts that do not belong to this kind of row stay empty in the sheet.
-    put_('ledger', e.id, [merge_(e, { name: partyById[e.partyId].name }, e.bill ? { amount: '', cash: '', bank: '' } : { bill: '' })]);
+    put_('ledger', e.id, [merge_(e, { name: partyById[e.partyId].name, adjust: e.adjust || '', less: e.less || '', bill: e.bill || '' },
+      e.bill || e.less ? { amount: '', cash: '', bank: '' } : {})]);
   });
   refreshTotals_();
 
@@ -987,16 +993,24 @@ function cleanExtra_(p) {
 }
 
 function cleanParty_(p) {
-  return { id: id_(p.id), name: text_(p.name, 'Client name', true), phone: text_(p.phone), address: text_(p.address) };
+  return {
+    id: id_(p.id), name: text_(p.name, 'Client name', true), phone: text_(p.phone), address: text_(p.address),
+    opening: number_(p.opening, 'Still to pay')
+  };
 }
 
-/** A bill the client took, or a payment from the client. */
+/** A bill the client took, a payment from the client, or an amount the client no longer has to pay. */
 function cleanLedger_(e) {
   var bill = number_(e.bill, 'Bill amount');
-  var cash = bill ? 0 : number_(e.cash, 'Cash');
-  var bank = bill ? 0 : number_(e.bank, 'Bank amount');
-  if (bill + cash + bank <= 0) throw fail_('Enter the amount.');
+  var less = bill ? 0 : number_(e.less, 'Less amount');
+  var cash = bill || less ? 0 : number_(e.cash, 'Cash');
+  var bank = bill || less ? 0 : number_(e.bank, 'Bank amount');
+  if (bill + less + cash + bank <= 0) throw fail_('Enter the amount.');
+  var adjust = Number(e.adjust || 0); // it can be below zero
+  if (!isFinite(adjust)) throw fail_('Still to pay must be a number.');
+  adjust = round_(adjust);
   return {
+    less: less, adjust: adjust, reason: adjust ? text_(e.reason, 'A note about the change', true) : '',
     id: id_(e.id), partyId: id_(e.partyId), date: date_(e.date), billNo: bill ? text_(e.billNo, 'Bill no', true) : '',
     bill: bill, amount: round_(cash + bank), words: text_(e.words), cash: cash, bank: bank,
     bankName: bank ? text_(e.bankName, 'Bank name', true) : '',

@@ -65,6 +65,7 @@ password and no client data in it. Never write the password in any of these file
 | A cheque passes | **Cheques**, then **Mark as passed** beside the cheque. The same button is beside the payment itself |
 | You pay someone for anything else | **Extra Payments**, then **New name**. Inside the name, press **Add payment** for each payment |
 | A client takes products on a bill and pays later | **Party Ledger**, then **New client**. Inside the client, press **Add bill** each time they take products and **Add payment** each time they pay |
+| You let a client pay less than they owe | **Party Ledger**, open the client, then **Less amount**. What they still have to pay goes down, but it is not counted as money received |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
@@ -118,7 +119,8 @@ saved client or any other person. The number and address are optional. For a sav
 **Extra Payment Names** and **Extra Payments** tabs.
 
 **Party Ledger** keeps what each client took, what they paid and what they still have to pay. A bill has only its date, bill no and
-total amount. A payment can be by cash, bank or both. The list runs by date and shows what was still to pay after each entry. A
+total amount. A payment can be by cash, bank or both. The first entry of a client asks how much they still have to pay from before.
+After that it is filled in from the earlier entries. You can change it, but then you must write why, and the note is saved. The list runs by date and shows what was still to pay after each entry. A
 client who paid more than the bills shows as **Paid extra**. The entries are sorted by the year of their date. What is still to pay
 at the end of a year is carried into the next one, and an older year shows what was still to pay when it ended. This ledger is separate from Due delivery, Bills and the sales on
 Home, so do not enter the same bill in both. It is saved in the **Party Ledger Clients** and **Party Ledger** tabs.

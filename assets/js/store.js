@@ -423,7 +423,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 24);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 26);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -431,7 +431,7 @@
       const catalog = [...(data.catalog || [])].sort((a, b) => label(a).localeCompare(label(b), undefined, { numeric: true }));
       const bills = data.bills.map((b) => ({ ...b, kind: b.kind || "Fixed", total: b.total || 0 }));
       const settlements = (data.settlements || []).map((s) => ({ ...s, entries: String(s.entries).split(" ") }));
-      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], firms: [...(data.firms || [])].sort((a, b) => a.name.localeCompare(b.name)), companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: (data.investments || []).map((i) => ({ ...i, kind: i.kind || "Invested" })), goods: data.goods || [], payees: data.payees || [], extras: data.extras || [], parties: data.parties || [], ledger: data.ledger || [], stock: data.stock || [] };
+      data = { ...data, bills, payments, clients, catalog, settlements, charges: data.charges || [], firms: [...(data.firms || [])].sort((a, b) => a.name.localeCompare(b.name)), companies: (data.companies || []).map((c) => ({ note: "", contract: "", closed: "", ...c })), investments: (data.investments || []).map((i) => ({ ...i, kind: i.kind || "Invested" })), goods: data.goods || [], payees: data.payees || [], extras: data.extras || [], parties: (data.parties || []).map((p) => ({ ...p, opening: p.opening || 0 })), ledger: (data.ledger || []).map((e) => ({ ...e, less: e.less || 0, adjust: e.adjust || 0, reason: e.reason || "" })), stock: data.stock || [] };
       Store.data = data;
       Store.clients = buildClients(data);
     },
@@ -475,7 +475,7 @@
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
       const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
-      const needs = parties.length || ledger.length ? 24 : cheques.length || [...payments, ...settlements, ...investments, ...extras].some((p) => p.chequeNo) ? 23 : stock.length ? 22 : payees.length || extras.length ? 21 : firms.length || goods.some((g) => g.client) ? 20 : goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = ledger.some((e) => e.less) ? 26 : parties.some((p) => p.opening) || ledger.some((e) => e.adjust) ? 25 : parties.length || ledger.length ? 24 : cheques.length || [...payments, ...settlements, ...investments, ...extras].some((p) => p.chequeNo) ? 23 : stock.length ? 22 : payees.length || extras.length ? 21 : firms.length || goods.some((g) => g.client) ? 20 : goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");
