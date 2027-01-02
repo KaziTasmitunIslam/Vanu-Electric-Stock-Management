@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 22; // the website checks this to know what the script can store
+var VERSION = 23; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -39,12 +39,12 @@ var TABLES = {
     sheet: 'Payments',
     cols: {
       id: 'Payment ID', date: 'Date', client: 'Client', billNo: 'Bill No', cash: 'Cash',
-      bank: 'Bank Amount', total: 'Total', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No',
+      bank: 'Bank Amount', total: 'Total', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No', chequePassed: 'Cheque Passed',
       note: 'Note', clientId: 'Client ID', billId: 'Bill ID'
     },
     nums: ['cash', 'bank', 'total'],
     // Columns added after the first version. An older sheet gets them automatically.
-    added: { bank: 'Card', bankName: '', accountNo: '', chequeNo: '' }
+    added: { bank: 'Card', bankName: '', accountNo: '', chequeNo: '', chequePassed: '' }
   },
   bills: {
     sheet: 'Bills',
@@ -83,11 +83,12 @@ var TABLES = {
     sheet: 'Settlements',
     cols: {
       id: 'Settlement ID', date: 'Date', client: 'Client', billNo: 'Bill No', way: 'Settled By', amount: 'Amount',
-      cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No',
+      cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No', chequePassed: 'Cheque Passed',
       note: 'Note', clientId: 'Client ID', billId: 'Bill ID', entries: 'Entry IDs'
     },
     nums: ['amount', 'cash', 'bank'],
-    autoCreate: true
+    autoCreate: true,
+    added: { chequePassed: '' }
   },
   // The website's Company section: every company once, with its details.
   firms: {
@@ -112,11 +113,11 @@ var TABLES = {
     cols: {
       id: 'Investment ID', year: 'For Year', company: 'Company', date: 'Date', amount: 'Amount',
       words: 'In Words', cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No',
-      chequeNo: 'Cheque No', note: 'Note', companyId: 'Company ID', contract: 'Contract', kind: 'Type'
+      chequeNo: 'Cheque No', chequePassed: 'Cheque Passed', note: 'Note', companyId: 'Company ID', contract: 'Contract', kind: 'Type'
     },
     nums: ['amount', 'cash', 'bank'],
     autoCreate: true,
-    added: { companyId: '', contract: '', kind: '' }
+    added: { companyId: '', contract: '', kind: '', chequePassed: '' }
   },
   // Products given to those companies, one row per product. The amount is for the whole bill, on its first row only.
   // When a client paid the company directly, "Client" has the name and there is one row without a product.
@@ -142,10 +143,11 @@ var TABLES = {
     sheet: 'Extra Payments',
     cols: {
       id: 'Payment ID', name: 'Name', date: 'Date', amount: 'Amount', words: 'In Words', cash: 'Cash', bank: 'Bank Amount',
-      bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No', note: 'Note', payeeId: 'Name ID'
+      bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No', chequePassed: 'Cheque Passed', note: 'Note', payeeId: 'Name ID'
     },
     nums: ['amount', 'cash', 'bank'],
-    autoCreate: true
+    autoCreate: true,
+    added: { chequePassed: '' }
   },
   // The Stock section: one entry per product and day, with one row for each chalan that added or sold some.
   // "Stock Before" and "In Stock" are on the first row of an entry and are kept right by refreshStock_().
@@ -165,6 +167,9 @@ var TABLES = {
 // "In bill" means the leftover was adjusted in the bill, so no money moves.
 // "New advance" moves the leftover into the client's next open advance. "None" means nothing was left.
 var WAYS = ['Cashback', 'In bill', 'New advance', 'None'];
+
+// The tables whose payments can have a cheque. "Cheque Passed" is Yes or No, and empty without a cheque.
+var CHEQUES = ['payments', 'settlements', 'investments', 'extras'];
 
 // "Open advance" bills are written later for chalans that were already delivered.
 // Their chalans carry the Bill ID, and the bill amount is the total of those chalans.
@@ -471,7 +476,7 @@ function readAll_() {
     payments: rows_('payments').map(function (p) {
       return {
         id: p.id, clientId: p.clientId, billId: p.billId, date: p.date, cash: p.cash, bank: p.bank,
-        bankName: p.bankName, accountNo: p.accountNo, chequeNo: p.chequeNo, note: p.note
+        bankName: p.bankName, accountNo: p.accountNo, chequeNo: p.chequeNo, chequePassed: p.chequePassed, note: p.note
       };
     }),
     bills: grouped_('bills', ['clientId', 'billNo', 'date', 'note', 'kind', 'total']),
@@ -550,6 +555,14 @@ function save_(records) {
     if (twice) throw fail_('This product already has an entry on that day. Refresh the page and add to it.');
   });
 
+  // Marking a cheque as passed changes nothing else, so it is also allowed in a completed deal.
+  var cheques = (records.cheques || []).map(function (c) {
+    if (CHEQUES.indexOf(c.type) < 0) throw fail_('Unknown record type.');
+    var found = now[c.type].filter(function (r) { return r.id === c.id && r.chequeNo; })[0];
+    if (!found) throw fail_('That cheque no longer exists. Refresh the page.');
+    return { type: c.type, id: found.id, chequePassed: c.chequePassed === 'Yes' ? 'Yes' : 'No' };
+  });
+
   var closed = closed_(now);
   // The same settlement may be sent twice after a lost connection. Its own entries are then allowed.
   var saving = index_(settlements);
@@ -590,6 +603,7 @@ function save_(records) {
         i ? { before: '', how: '', reason: '' } : {});
     }));
   });
+  cheques.forEach(function (c) { relabel_(c.type, 'id', c.id, 'chequePassed', c.chequePassed); });
   if (stock.length) refreshStock_();
   clients.forEach(function (c) {
     put_('clients', c.id, [c]);
@@ -822,8 +836,12 @@ function cleanPayment_(p) {
     id: id_(p.id), clientId: id_(p.clientId), billId: p.billId ? id_(p.billId) : '',
     date: date_(p.date), cash: cash, bank: bank,
     bankName: bank ? text_(p.bankName, 'Bank name', true) : '',
-    accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', note: text_(p.note)
+    accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', chequePassed: bank ? passed_(p) : '', note: text_(p.note)
   };
+}
+
+function passed_(p) {
+  return !text_(p.chequeNo) ? '' : p.chequePassed === 'Yes' ? 'Yes' : 'No';
 }
 
 function cleanBill_(b) {
@@ -865,7 +883,7 @@ function cleanSettlement_(s) {
     id: id_(s.id), clientId: id_(s.clientId), billId: s.billId ? id_(s.billId) : '', date: date_(s.date),
     billNo: text_(s.billNo), way: s.way, amount: amount, cash: cash, bank: bank,
     bankName: bank ? text_(s.bankName, 'Bank name', true) : '',
-    accountNo: bank ? text_(s.accountNo) : '', chequeNo: bank ? text_(s.chequeNo) : '',
+    accountNo: bank ? text_(s.accountNo) : '', chequeNo: bank ? text_(s.chequeNo) : '', chequePassed: bank ? passed_(s) : '',
     note: text_(s.note), entries: entries
   };
 }
@@ -895,7 +913,7 @@ function cleanInvestment_(i) {
     kind: ['Returned', 'Cashback'].indexOf(i.kind) >= 0 ? i.kind : 'Invested',
     amount: round_(cash + bank), words: text_(i.words), cash: cash, bank: bank,
     bankName: bank ? text_(i.bankName, 'Bank name', true) : '',
-    accountNo: bank ? text_(i.accountNo) : '', chequeNo: bank ? text_(i.chequeNo) : '', note: text_(i.note)
+    accountNo: bank ? text_(i.accountNo) : '', chequeNo: bank ? text_(i.chequeNo) : '', chequePassed: bank ? passed_(i) : '', note: text_(i.note)
   };
 }
 
@@ -926,7 +944,7 @@ function cleanExtra_(p) {
     id: id_(p.id), payeeId: id_(p.payeeId), date: date_(p.date),
     amount: round_(cash + bank), words: text_(p.words), cash: cash, bank: bank,
     bankName: bank ? text_(p.bankName, 'Bank name', true) : '',
-    accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', note: text_(p.note)
+    accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', chequePassed: bank ? passed_(p) : '', note: text_(p.note)
   };
 }
 

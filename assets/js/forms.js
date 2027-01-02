@@ -60,6 +60,9 @@
         <div class="wide" data-other-bank>${field("otherBank", "Name of the bank", listed ? "" : name, { required: true })}</div>
         ${field("accountNo", "Account no", payment.accountNo || "")}
         ${field("chequeNo", "Cheque no", payment.chequeNo || "")}
+        <fieldset class="choice wide" data-passed><legend>Has this cheque passed?</legend>
+          ${[["No", "Not passed yet", "Not counted in the totals until it passes"], ["Yes", "Passed", "Counted in the totals"]].map(([value, label, about]) => `<label><input type="radio" name="chequePassed" value="${value}"
+            ${(payment.chequePassed === "Yes" ? "Yes" : "No") === value ? "checked" : ""}><span><b>${label}</b>${about}</span></label>`).join("")}</fieldset>
       </div>`;
   }
 
@@ -69,6 +72,7 @@
     $("[data-cash]", form).hidden = !f.byCash.checked;
     $("[data-bank]", form).hidden = !f.byBank.checked;
     $("[data-other-bank]", form).hidden = f.bankName.value !== OTHER;
+    $("[data-passed]", form).hidden = !f.chequeNo.value.trim();
     return Store.round((f.byCash.checked && readNumber(f.cash.value) || 0) + (f.byBank.checked && readNumber(f.bank.value) || 0));
   }
 
@@ -139,10 +143,12 @@
     return Store.round(value || 0);
   }
 
+  const NOT_PAID = { cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", chequePassed: "" };
+
   function readPayment(form) {
     const f = form.elements;
     if (!f.byCash.checked && !f.byBank.checked) throw new Problem("Choose cash, bank or both.", f.byCash);
-    const paid = { cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "" };
+    const paid = { ...NOT_PAID };
     if (f.byCash.checked) {
       paid.cash = amount(f.cash, "Cash amount");
       if (paid.cash <= 0) throw new Problem("Enter the cash amount.", f.cash);
@@ -154,6 +160,7 @@
       paid.bankName = f.bankName.value === OTHER ? text(form, "otherBank", "Name of the bank") : f.bankName.value;
       paid.accountNo = text(form, "accountNo");
       paid.chequeNo = text(form, "chequeNo");
+      paid.chequePassed = paid.chequeNo ? f.chequePassed.value : "";
     }
     return paid;
   }
@@ -500,7 +507,8 @@
       onRemove: old && { type: "payments", id },
       removeText: old && `Delete the payment of ${money(Store.paidOf(old))} on ${date(old.date)}?`,
       live(form) {
-        return `<dl><div><dt>Total received</dt><dd>${money(livePaid(form))}</dd></div></dl>`;
+        return `<dl><div><dt>Total received</dt><dd>${money(livePaid(form))}</dd></div></dl>
+          ${!old && client.cheques ? `<p class="hint">This client already gave ${money(client.cheques)} in cheques that have not passed yet.</p>` : ""}`;
       },
       save: (form) => ({
         records: { payments: [{
@@ -811,7 +819,7 @@
         const noMoney = chosen === Store.NEW_ADVANCE || chosen === Store.IN_BILL;
         const day = text(form, "date", "Date");
         const billNo = onBill ? onBill.billNo : text(form, "billNo", needsBillNo ? "Bill no" : "");
-        const paid = chosen === "Cashback" ? readPayment(form) : { cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "" };
+        const paid = chosen === "Cashback" ? readPayment(form) : NOT_PAID;
         let settledAmount = 0;
         if (chosen === "Cashback") settledAmount = Store.paidOf(paid);
         if (noMoney) settledAmount = onBill ? amount(form.elements.moved, "Amount to settle") : left;
@@ -1232,7 +1240,7 @@
         }
         if (isGoods(f)) return liveGoods(form, companyId);
 
-        const net = Store.round(owner.net + (old ? old.amount : 0) - (total || 0));
+        const net = Store.round(owner.net + (old ? Store.counted(old).amount : 0) - (total || 0));
         const after = back ? `<dl><div><dt>Invested</dt><dd>${money(owner.amount)}</dd></div>
           <div><dt>Net after this</dt><dd class="${net < 0 ? "bad" : ""}">${money(net)}</dd></div></dl>
           ${net < 0 ? `<ul class="warnings"><li>More money comes back than was invested. You can still save it.</li></ul>` : ""}` : "";

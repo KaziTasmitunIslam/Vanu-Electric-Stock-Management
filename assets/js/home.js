@@ -122,11 +122,12 @@
     const units = Object.keys(Store.UNITS);
     const missing = list.filter((s) => s.missing).length;
     const total = (pick) => Store.sum(Store.clients, pick);
-    const received = Store.sum(Store.data.payments.filter((p) => inPeriod(p.date)), (p) => p.cash + p.bank);
+    const received = Store.sum(Store.data.payments.filter((p) => inPeriod(p.date)), (p) => Store.counted(p).amount);
     const deals = Store.clients.flatMap((c) => c.accounts).filter((a) => a.entries.length);
     const onBills = (part) => Store.tally(Store.asPieces(deals.flatMap((a) => a.items).map((i) => ({ ...i, pieces: i[part] }))));
     const unsized = new Map(list.flatMap((s) => inUnit(s, "Cartons")).map((i) => [Store.key(i.product), i.product]));
     const toPay = total((c) => c.toPay);
+    const cheques = window.Cheques.waiting(window.Cheques.all());
     const unrated = total((c) => c.unrated);
     const none = "Nothing sold in this period.";
     return `
@@ -154,7 +155,8 @@
             <div><dt>Left to deliver on bills</dt><dd>${quantity(onBills("left"), onBills("pieces"))}</dd></div>
             <div><dt>Clients still to pay</dt><dd class="${toPay ? "bad" : ""}">${money(toPay)}</dd></div>
             <div><dt>Chalans without a rate</dt><dd class="${unrated ? "wait" : ""}">${num(unrated)}</dd></div>
-            <div><dt>Deals in Complete pending</dt><dd>${num(deals.filter((a) => !a.open).length)}</dd></div>
+            <div><dt><a href="#/cheques">Cheques not passed yet</a></dt><dd class="${cheques.length ? "wait" : ""}">${cheques.length ? `${money(window.Cheques.total(cheques))} (${num(cheques.length)})` : "0"}</dd></div>
+            <div><dt>Deals in Complete pending</dt><dd>${num(deals.filter((a) => !a.open && !a.cheques).length)}</dd></div>
           </dl></section>
       </div>
       <p class="hint">A bill counts as sold on its bill date. Goods from an open advance count when they are delivered. Cartons are counted as pieces. Extra charges are not included.</p>`;

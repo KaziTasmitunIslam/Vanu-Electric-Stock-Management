@@ -11,7 +11,7 @@
   // Every name with its payments, the newest first.
   const payees = () => Store.data.payees.map((p) => {
     const payments = Store.data.extras.filter((x) => x.payeeId === p.id).sort((a, b) => b.date.localeCompare(a.date));
-    const total = (part) => Store.sum(payments, (x) => x[part]);
+    const total = (part) => Store.sum(payments, (x) => Store.counted(x)[part]);
     return { ...p, payments, amount: total("amount"), cash: total("cash"), bank: total("bank") };
   });
   const payee = (id) => payees().find((p) => p.id === id);
@@ -81,6 +81,7 @@
       <div class="title-row"><div><h1>${esc(p.name)}</h1><p>${esc(about(p))}</p></div>
         <div class="actions">${button("Edit name", "payee", { id: p.id })}${button("Add payment", "extra", { payee: p.id }, "primary")}</div></div>
       ${figures(p)}
+      ${window.Cheques.notice(p.payments)}
       <section class="panel"><div class="toolbar"><h2>Payments</h2></div>
       ${!p.payments.length ? `<p class="empty">No payment yet. Press Add payment to enter the first one.</p>` : `<table class="clients invested">
         <thead><tr><th>Date</th><th>Paid by</th><th class="n">Amount</th><th><span class="sr">Action</span></th></tr></thead>
@@ -89,7 +90,7 @@
           return `<tr>
             <td class="who"><b>${date(x.date)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ""}</td>
             <td data-label="Paid by">${esc(way)}${numbers ? `<small>${esc(numbers)}</small>` : ""}
-              ${x.cash && x.bank ? `<small>${money(x.cash)} cash, ${money(x.bank)} bank</small>` : ""}</td>
+              ${x.cash && x.bank ? `<small>${money(x.cash)} cash, ${money(x.bank)} bank</small>` : ""}${window.Cheques.mark("extras", x)}</td>
             <td class="n key">${money(x.amount)}<small>${inWords(x.amount)}</small></td>
             <td class="act">${button("Edit", "extra", { payee: p.id, id: x.id }, "link")}</td></tr>`;
         }).join("")}</tbody></table>`}</section>`;

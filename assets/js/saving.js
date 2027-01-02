@@ -14,6 +14,7 @@
 
   const find = (list, id) => list.find((r) => r.id === id);
   const NAMES = {
+    cheques: (r) => `Cheque ${find(Store.data[r.type], r.id).chequeNo} ${r.chequePassed === "Yes" ? "passed" : "not passed"}`,
     settlements: () => "Completed deal",
     stock: (r) => `Stock of ${Store.label(find(Store.data.catalog, r.productId))}, ${date(r.date)}`,
     bills: (r) => `Bill ${r.billNo}`,

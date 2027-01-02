@@ -30,13 +30,13 @@ window.VANU_DEMO = function () {
       { id: "demo-v6", companyId: "demo-w3", date: "2026-12-12", amount: 4000, cash: 0, bank: 4000, kind: "Cashback",
         bankName: "City Bank", accountNo: "", chequeNo: "", note: "" },
       { id: "demo-v1", companyId: "demo-w1", date: "2026-06-05", amount: 500000, cash: 100000, bank: 400000,
-        bankName: "Sonali Bank", accountNo: "000-000-0002", chequeNo: "", note: "" },
+        bankName: "Sonali Bank", accountNo: "000-000-0002", chequeNo: "0000654", chequePassed: "No", note: "" },
       { id: "demo-v2", companyId: "demo-w1", date: "2026-10-12", amount: 11050, cash: 11050, bank: 0,
         bankName: "", accountNo: "", chequeNo: "", note: "" },
       { id: "demo-v4", companyId: "demo-w3", date: "2026-11-02", amount: 80000, cash: 80000, bank: 0,
         bankName: "", accountNo: "", chequeNo: "", note: "" },
       { id: "demo-v3", companyId: "demo-w2", date: "2025-11-20", amount: 275000, cash: 0, bank: 275000,
-        bankName: "Islami Bank Bangladesh", accountNo: "", chequeNo: "0000789", note: "" }
+        bankName: "Islami Bank Bangladesh", accountNo: "", chequeNo: "0000789", chequePassed: "Yes", note: "" }
     ],
     stock: [
       { id: "demo-k1", productId: "demo-i1", date: "2026-12-20", before: 100, how: "Start", reason: "", counted: "Pieces", items: [
@@ -56,7 +56,7 @@ window.VANU_DEMO = function () {
     extras: [
       { id: "demo-x1", payeeId: "demo-n1", date: "2026-12-22", amount: 3500, cash: 3500, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "Van rent" },
       { id: "demo-x2", payeeId: "demo-n1", date: "2026-12-08", amount: 2000, cash: 2000, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
-      { id: "demo-x3", payeeId: "demo-n2", date: "2026-12-15", amount: 12000, cash: 2000, bank: 10000, bankName: "City Bank", accountNo: "", chequeNo: "0000321", note: "" }
+      { id: "demo-x3", payeeId: "demo-n2", date: "2026-12-15", amount: 12000, cash: 2000, bank: 10000, bankName: "City Bank", accountNo: "", chequeNo: "0000321", chequePassed: "No", note: "" }
     ],
     charges: [
       { id: "demo-e1", clientId: "demo-c3", billId: "demo-b3", name: "Delivery charge", amount: 1200, paid: "No" },

@@ -7,7 +7,7 @@
   const view = $("#view");
 
   const list = { kind: "advance", filter: "due", bills: "open" };
-  const search = { "due-delivery": "", bills: "", stock: "", investment: "", "extra-payments": "", company: "", clients: "", catalog: "" };
+  const search = { "due-delivery": "", bills: "", stock: "", investment: "", "extra-payments": "", cheques: "", company: "", clients: "", catalog: "" };
   let state = "loading"; // loading, ready or failed
   let failure = "";
   let updating = false; // a newer copy is on its way
@@ -19,12 +19,13 @@
     rates: ["Rate not set", (a) => !a.settled && a.unrated > 0],
     pay: ["Still to pay", (a) => !a.settled && a.toPay > 0],
     over: ["Over bill", (a) => !a.settled && a.piecesOver > 0],
-    pending: ["Complete pending", (a) => !a.settled && !a.open],
+    cheques: ["Cheque not passed", (a) => a.cheques > 0],
+    pending: ["Complete pending", (a) => !a.settled && !a.open && !a.cheques],
     done: ["Complete", (a) => Boolean(a.settled)],
     all: ["All", () => true]
   };
-  // These two are only shown when something is in them.
-  const OCCASIONAL = ["rates", "over"];
+  // These are only shown when something is in them.
+  const OCCASIONAL = ["rates", "over", "cheques"];
 
   // A completed deal can be read but not changed, so its buttons are left out.
   const buttonsFor = (account) => (account.settled ? () => "" : button);
@@ -67,7 +68,8 @@
     if (a.settled) marks.push(["done", "Complete"]);
     else if (a.unrated && a.balance <= 0) marks.push(["part", "Rate not set"]);
     else if (a.open) marks.push(["due", "To deliver"]);
-    else if (a.entries.length) marks.push(["part", "Complete pending"]);
+    else if (a.entries.length && !a.cheques) marks.push(["part", "Complete pending"]);
+    if (a.cheques) marks.push(["part", "Cheque not passed"]);
     if (!a.settled && a.over) marks.push(["over", "Still to pay"]);
     if (!a.settled && a.piecesOver) marks.push(["over", "Over bill"]);
     return marks.map(([style, text]) => `<span class="status ${style}">${text}</span>`).join(" ");
@@ -101,7 +103,7 @@
           : a.bills.length ? `Bill ${a.bills.map((b) => b.billNo).join(", ")}` : "";
         const left = s ? (WAYS[s.way] ? `<small>${WAYS[s.way]}</small>${money(s.amount)}` : "–")
           : onBill ? quantity(count.left, count.ordered) : money(a.due);
-        const action = s ? "" : a.open ? button("Add chalan", "chalan", { client: c.id, bill: a.id }, "small") : settling(a, c.id).action;
+        const action = s ? "" : a.open || a.cheques ? button("Add chalan", "chalan", { client: c.id, bill: a.id }, "small") : settling(a, c.id).action;
         return `<tr>
           <td class="who"><a href="#/due-delivery/${esc(c.id)}">${esc(c.name)}</a>
             ${about ? `<small>${esc(about)}</small>` : ""}
@@ -113,6 +115,7 @@
             ${s ? "" : a.items.filter((i) => i.left > 0).map((i) =>
               `<small class="left-item">${esc(i.product)} <span>${itemQuantity(i, i.left)}</span></small>`).join("")}
             ${!s && a.unrated ? `<small class="wait">${plural(a.unrated, "chalan")} without rate</small>` : ""}
+            ${a.cheques ? `<small class="wait">${money(a.cheques)} in cheques not passed</small>` : ""}
             ${!s && a.toPay ? `<small class="bad">${money(a.toPay)} still to pay</small>` : ""}
             ${!s && a.piecesOver ? `<small class="bad">${quantity(count.over)} over bill</small>` : ""}</td>
           <td class="act">${action}</td>
@@ -368,17 +371,17 @@
     const details = (p) => {
       if (p.carried) return "Moved from a completed deal";
       const [main, numbers] = paidWith(p);
-      return `${esc(main)}${[numbers, p.note].filter(Boolean).map((t) => `<small>${esc(t)}</small>`).join("")}`;
+      return `${esc(main)}${[numbers, p.note].filter(Boolean).map((t) => `<small>${esc(t)}</small>`).join("")}${window.Cheques.mark("payments", p)}`;
     };
     const cell = (n) => `<td class="n">${n ? money(n) : "–"}</td>`;
     return `${head}<div class="scroll" tabindex="0" role="region" aria-label="Advances"><table class="advances">
       <thead><tr><th>Date</th><th>Paid by</th><th class="n">Cash</th><th class="n">Bank</th><th class="n">Amount</th>
         <th><span class="sr">Action</span></th></tr></thead>
       <tbody>${payments.map((p) => `<tr><td>${date(p.date)}</td><td class="details">${details(p)}</td>
-        ${cell(p.cash)}${cell(p.bank)}<td class="n key">${money(Store.paidOf(p))}</td>
+        ${cell(p.cash)}${cell(p.bank)}<td class="n key">${money(Store.paidOf(p))}${!account.settled && Store.waitingCheque(p) ? "<small>Not counted yet</small>" : ""}</td>
         <td class="act">${p.carried ? "" : button("Edit", "payment", { id: p.id }, "link")}</td></tr>`).join("")}</tbody>
       <tfoot><tr><th scope="row" colspan="2">Total advance</th>
-        ${cell(Store.sum(payments, (p) => p.cash))}${cell(Store.sum(payments, (p) => p.bank))}
+        ${cell(Store.sum(payments, (p) => p.cash))}${cell(Store.sum(payments, (p) => (account.settled ? p : Store.counted(p)).bank))}
         <td class="n">${money(account.paid)}</td><td class="act"></td></tr></tfoot>
     </table></div>`;
   }
@@ -422,10 +425,10 @@
       <td class="n">${quantityCell(i)}</td><td class="n">${quantityCell(i, i.done)}</td><td class="n key">${quantityCell(i, i.left)}</td></tr>`).join("")}</tbody>
     </table></div>`;
 
-  // Settling needs every rate set and nothing left for the client to pay.
+  // Settling needs every rate set, every cheque passed and nothing left for the client to pay.
   function settling(account, clientId = "") {
     const { bill, balance, settled } = account;
-    if (settled || !account.entries.length || account.unrated) return { action: "", hint: "" };
+    if (settled || !account.entries.length || account.unrated || account.cheques) return { action: "", hint: "" };
     if (account.toPay) {
       return { action: "", hint: account.open ? "" : `<p class="callout">Everything is delivered. Receive the ${money(account.toPay)} still to pay, then complete the deal.</p>` };
     }
@@ -474,7 +477,7 @@
         <div><h2>${bill ? `Bill ${esc(bill.billNo)}` : "Open advance"}
             ${dealMarks(account)}
             ${bill && bill.total ? stateMark(account.state) : ""}</h2>
-          <p>${settled ? settledLine(settled) : bill ? `Dated ${date(bill.date)}${bill.note ? `. ${esc(bill.note)}` : ""}` : "The client chooses products as they go"}</p></div>
+          <p>${settled ? settledLine(settled) : bill ? `Dated ${date(bill.date)}${bill.note ? `. ${esc(bill.note)}` : ""}` : "The client chooses products as they go"}</p>${settled ? window.Cheques.mark("settlements", settled) : ""}</div>
         <div class="actions">${undo}${action}${bill ? invoiceLink(bill) : ""}${bill && !settled ? button("Edit bill", "bill", { id: bill.id }, "small") : ""}</div>
       </div>
       <dl class="account-figures">
@@ -482,6 +485,7 @@
       </dl>
       ${deliveryBar(account)}
       ${hint}
+      ${settled ? "" : window.Cheques.notice(account.payments, "The deal can be completed after that.")}
       ${advances(account)}
       ${bill ? billItems(account) : ""}
       ${deliveries(account)}
@@ -520,7 +524,7 @@
       <button class="btn primary">Sign in</button>
     </form>`;
 
-  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", stock: "Stock", investment: "Investment", "extra-payments": "Extra Payments", company: "Company", clients: "Clients", catalog: "Catalog" };
+  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", stock: "Stock", investment: "Investment", "extra-payments": "Extra Payments", cheques: "Cheques", company: "Company", clients: "Clients", catalog: "Catalog" };
 
   const loadingView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1><p>Loading from Google Sheets…</p></div></div>
     <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
@@ -530,7 +534,7 @@
 
   /* ---------- Rendering ---------- */
 
-  const section = () => (location.hash.match(/^#\/(due-delivery|bills|stock|investment|extra-payments|company|clients|catalog)\b/) || [])[1] || "home";
+  const section = () => (location.hash.match(/^#\/(due-delivery|bills|stock|investment|extra-payments|cheques|company|clients|catalog)\b/) || [])[1] || "home";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
   const companyRoute = () => decodeURIComponent((location.hash.match(/^#\/investment\/([^/]+)/) || [])[1] || "");
@@ -563,6 +567,7 @@
       : section() === "investment" ? window.Investment.view(companyRoute(), search.investment)
       : section() === "extra-payments" ? window.Extra.view(payeeRoute(), search["extra-payments"])
       : section() === "stock" ? window.Stock.view(stockRoute(), search.stock)
+      : section() === "cheques" ? window.Cheques.view(search.cheques)
       : section() === "bills" ? (invoice ? invoiceView(invoice) : billsView())
       : section() === "company" ? firmsView()
       : section() === "clients" ? clientsView()
@@ -691,7 +696,7 @@
   document.addEventListener("input", (event) => {
     if (event.target.id !== "search") return;
     search[section()] = event.target.value;
-    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, stock: () => window.Stock.rows(search.stock), investment: () => window.Investment.rows(search.investment), "extra-payments": () => window.Extra.rows(search["extra-payments"]), company: firmRows, clients: clientRows, catalog: catalogRows }[section()]();
+    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, stock: () => window.Stock.rows(search.stock), investment: () => window.Investment.rows(search.investment), "extra-payments": () => window.Extra.rows(search["extra-payments"]), cheques: () => window.Cheques.rows(search.cheques), company: firmRows, clients: clientRows, catalog: catalogRows }[section()]();
   });
 
   document.addEventListener("submit", async (event) => {

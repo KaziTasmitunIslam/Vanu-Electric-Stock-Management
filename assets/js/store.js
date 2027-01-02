@@ -100,7 +100,10 @@
   function apply(data, { action, body }) {
     const next = { ...data };
     if (action === "save") {
-      for (const [type, records] of Object.entries(body.records)) {
+      const { cheques = [], ...saved } = body.records;
+      // A cheque marked as passed only changes that one detail of its payment.
+      for (const { type, id, chequePassed } of cheques) next[type] = next[type].map((r) => (r.id === id ? { ...r, chequePassed } : r));
+      for (const [type, records] of Object.entries(saved)) {
         const list = [...(next[type] || [])];
         for (const record of records) {
           const at = list.findIndex((r) => r.id === record.id);
@@ -218,6 +221,12 @@
   // How a catalog product is written on bills and chalans.
   const label = (product) => [product.name, product.size].filter(Boolean).join(" ");
   const paidOf = (payment) => round(payment.cash + payment.bank + (payment.carried || 0));
+  // A cheque counts in the totals only after it has passed. This is the same payment with what counts now.
+  const waitingCheque = (p) => Boolean(p.bank && p.chequeNo && p.chequePassed !== "Yes");
+  const counted = (p) => {
+    const bank = waitingCheque(p) ? 0 : p.bank;
+    return { ...p, bank, amount: round(p.cash + bank) };
+  };
   const byDate = (a, b) => a.date.localeCompare(b.date);
   const byNumber = (a, b) => a.chalanNo.localeCompare(b.chalanNo, undefined, { numeric: true });
 
@@ -261,11 +270,13 @@
 
   // One account is either a client's open advance (bill = null) or one bill.
   // An open advance is counted in money. A bill has no rates, so it is counted in pieces, cartons and sets.
-  function buildAccount(bill, payments, chalans, openBills = []) {
+  // A completed deal was settled with all its payments, so there every cheque counts.
+  function buildAccount(bill, payments, chalans, openBills = [], complete = false) {
     payments = [...payments].sort(byDate);
     chalans = [...chalans].sort((a, b) => byDate(a, b) || byNumber(a, b));
 
-    const paid = sum(payments, paidOf);
+    const paid = sum(payments, (p) => paidOf(complete ? p : counted(p)));
+    const cheques = complete ? 0 : sum(payments.filter(waitingCheque), (p) => p.bank); // not passed yet
     const delivered = bill ? 0 : sum(chalans, amountOf);
     const balance = bill ? 0 : round(paid - delivered);
     const unrated = bill ? 0 : chalans.filter(unratedOf).length;
@@ -313,7 +324,7 @@
       unbilled: bill ? [] : chalans.filter((c) => !billed.has(c.billId)),
       toPay: bill ? Math.max(0, round(bill.total - paid)) : Math.max(0, -balance),
       state: bill ? payState(bill.total, paid) : "", payments, chalans, deliveries, items, pieces, piecesDone, piecesLeft, piecesOver, count,
-      paid, delivered, balance, unrated,
+      paid, cheques, delivered, balance, unrated,
       due: Math.max(0, balance),
       over: Math.max(0, -balance),
       open: balance > 0 || piecesLeft > 0 || unrated > 0
@@ -340,7 +351,7 @@
         const inside = (list) => list.filter((r) => s.entries.includes(r.id));
         const account = buildAccount(
           s.billId ? everyBill.find((b) => b.id === s.billId) || null : null,
-          inside(everyPayment), inside(everyChalan), s.billId ? [] : inside(everyBill)
+          inside(everyPayment), inside(everyChalan), s.billId ? [] : inside(everyBill), true
         );
         return { ...account, settled: { ...s, locked: done.has(s.id) } };
       }).sort((a, b) => b.settled.date.localeCompare(a.settled.date));
@@ -372,6 +383,7 @@
         due: sum(accounts, (a) => a.due),
         over: sum(accounts, (a) => a.over),
         toPay: sum(accounts, (a) => a.toPay),
+        cheques: sum(accounts, (a) => a.cheques),
         unrated: sum(accounts, (a) => a.unrated),
         count: addCounts(accounts.map((a) => a.count)),
         piecesLeft: sum(accounts, (a) => a.piecesLeft),
@@ -389,7 +401,7 @@
     demo: !API_URL,
     data: EMPTY,
     clients: [],
-    label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, UNITS, unitOf, itemKey, tally, perCarton, asPieces, addCounts, unratedOf, paidOf,
+    label, OPEN_BILL, NEW_ADVANCE, IN_BILL, payBills, round, sum, key, newId, amountOf, piecesOf, UNITS, unitOf, itemKey, tally, perCarton, asPieces, addCounts, unratedOf, paidOf, waitingCheque, counted,
 
     // The token starts with the time it expires.
     signedIn: () => !API_URL || Number((token() || "").split(".")[0]) > Date.now(),
@@ -410,7 +422,7 @@
     outdated: false,
 
     set(data) {
-      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 22);
+      Store.outdated = Boolean(API_URL) && data !== EMPTY && !(data.version >= 23);
       const payments = data.payments.map(({ card, ...p }) => ({
         bankName: "", accountNo: "", chequeNo: "", ...p, bank: p.bank ?? card ?? 0
       }));
@@ -458,11 +470,11 @@
 
     // Both return at once. "name" is shown in the saving list. They throw when the change is not possible.
     save(records, name) {
-      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], firms = [], companies = [], investments = [], goods = [], payees = [], extras = [], stock = [] } = records;
+      const { payments = [], clients = [], catalog = [], bills = [], settlements = [], charges = [], firms = [], companies = [], investments = [], goods = [], payees = [], extras = [], stock = [], cheques = [] } = records;
       // Which version of Code.gs can store these details.
       const uses = (unit) => [...bills, ...(records.chalans || [])].some((r) => r.items.some((i) => unitOf(i) === unit));
       const sized = [...catalog, ...[...bills, ...(records.chalans || [])].flatMap((r) => r.items)].some((r) => r.perCarton);
-      const needs = stock.length ? 22 : payees.length || extras.length ? 21 : firms.length || goods.some((g) => g.client) ? 20 : goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
+      const needs = cheques.length || [...payments, ...settlements, ...investments, ...extras].some((p) => p.chequeNo) ? 23 : stock.length ? 22 : payees.length || extras.length ? 21 : firms.length || goods.some((g) => g.client) ? 20 : goods.length ? 19 : investments.some((i) => (i.kind || "Invested") !== "Invested") ? 16 : companies.some((c) => c.closed) ? 15 : sized ? 14 : companies.some((c) => c.contract) ? 13 : companies.some((c) => c.note) ? 12 : companies.length || investments.length ? 11 : uses("Sets") ? 9 : uses("Cartons") ? 8 : charges.length ? 7 : settlements.length ? 6 : bills.some((b) => b.total || b.kind === OPEN_BILL) ? 4
         : catalog.length || clients.length ? 3 : payments.some((p) => p.bank) ? 2 : 1;
       if (Store.outdated && (Store.data.version || 1) < needs) {
         throw new Error("This needs the new Google script. Update Code.gs first (see README), then press Refresh.");

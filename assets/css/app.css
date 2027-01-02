@@ -42,7 +42,7 @@ main:focus { outline: 0; }
 .bar { display: flex; align-items: center; gap: 28px; height: 60px; padding: 0 32px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .nav { display: flex; gap: 4px; }
-.nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.nav a { padding: 6px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; white-space: nowrap; }
 .nav a[aria-current] { background: var(--hover); color: var(--ink); }
 .bar-end { display: flex; gap: 8px; margin-left: auto; }
 .notice { padding: 9px 32px; background: #e3ecf7; color: #173a63; font-size: 15px; }
@@ -157,6 +157,8 @@ th:last-child, td:last-child { padding-right: 20px; }
 .status.over { background: var(--bad-pale); color: var(--bad); }
 .status.part { background: #fbf0d9; color: var(--warn); }
 .callout { padding: 12px 20px; color: var(--warn); }
+main > .callout { margin: -8px 0 12px; }
+.cheque .btn.link { margin: 0; }
 .written { min-width: 940px; }
 .written td, .bills td { vertical-align: middle; }
 .bills .who { width: auto; }
@@ -344,7 +346,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .clients:not(.invested) :is(th, td):nth-child(2) { display: none; }
 }
 
-@media (max-width: 1220px) {
+@media (max-width: 1271px) {
   .bar { flex-wrap: wrap; gap: 6px 8px; height: auto; padding-block: 8px; }
   .nav { order: 1; flex-wrap: wrap; width: 100%; margin-left: -10px; }
 }
@@ -443,7 +445,7 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   main { max-width: none; padding: 0; }
   .scroll { overflow: visible; }
   .ledger, .bill-items, .advances, .written { min-width: 0; }
-  .section-head .btn { display: none; }
+  .section-head .btn, .cheque .btn { display: none; }
   .ledger tbody { break-inside: avoid; }
   .advance-bar, .advance-bar i { print-color-adjust: exact; }
 }

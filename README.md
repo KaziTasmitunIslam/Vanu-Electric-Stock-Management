@@ -62,6 +62,7 @@ password and no client data in it. Never write the password in any of these file
 | A client pays a company directly | **Investment**, open the company, then **Add investment** and tick **Client**. Enter the amount, bill no and client name. This does not change the client's account in Due delivery |
 | A company gives money back | **Investment**, open the company, then **Add money back**. Choose **Money returned** or **Cashback**. This also works on a closed contract |
 | Products come in or are sold | **Stock**, then **Add entry** beside the product. Enter how many were added or sold and the chalan no |
+| A cheque passes | **Cheques**, then **Mark as passed** beside the cheque. The same button is beside the payment itself |
 | You pay someone for anything else | **Extra Payments**, then **New name**. Inside the name, press **Add payment** for each payment |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
@@ -101,6 +102,13 @@ entry before it. You can change that number, but then you must write why, and th
 days after it are counted again, up to a day where the number was typed by hand. Cartons are counted as pieces. A product can also
 be counted in sets, chosen in its first entry. If the day already has an entry, a new one is added to it. Stock is separate from
 Due delivery: a chalan there does not change the stock by itself. It is saved in the **Stock** tab.
+
+**Cheques** lists every payment by bank that has a cheque no: advances and cashback in Due delivery, investments and money back,
+and Extra Payments. The forms ask whether the cheque has passed, and it can be changed at any time, also in a completed deal or a
+closed contract. Cheques saved before this was added count as not passed until you mark them. A cheque is counted in the totals
+only after it has passed. Until then a client's advance does not include it, and their deal cannot be completed. Deals that are
+already complete keep their totals. The sheet keeps the status in the **Cheque Passed** column of each payment tab, and the
+amount columns there always show the full payment.
 
 **Extra Payments** keeps who you paid and every payment made to them, by cash, bank or both. A name can be a saved company, a
 saved client or any other person. The number and address are optional. For a saved company or client they come from **Company** or
@@ -147,6 +155,7 @@ A client you choose not to save still has an account in Due delivery.
 | `assets/js/investment.js` | The Investment section |
 | `assets/js/stock.js` | The Stock section |
 | `assets/js/extra.js` | The Extra Payments section |
+| `assets/js/cheques.js` | The Cheques section |
 | `assets/js/saving.js` | The saving list in the corner |
 | `assets/js/banks.js` | The list of banks |
 | `assets/js/demo-data.js` | Sample data, used only until `API_URL` is filled in |
