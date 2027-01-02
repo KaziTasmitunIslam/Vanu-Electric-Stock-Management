@@ -41,8 +41,8 @@ main:focus { outline: 0; }
 /* Top bar */
 .bar { display: flex; align-items: center; gap: 28px; height: 60px; padding: 0 32px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; text-decoration: none; white-space: nowrap; }
-.nav { display: flex; gap: 4px; }
-.nav a { padding: 6px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.nav { display: flex; gap: 2px; }
+.nav a { padding: 6px 8px; border-radius: 6px; color: var(--muted); text-decoration: none; white-space: nowrap; }
 .nav a[aria-current] { background: var(--hover); color: var(--ink); }
 .bar-end { display: flex; gap: 8px; margin-left: auto; }
 .notice { padding: 9px 32px; background: #e3ecf7; color: #173a63; font-size: 15px; }
@@ -346,9 +346,9 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .clients:not(.invested) :is(th, td):nth-child(2) { display: none; }
 }
 
-@media (max-width: 1271px) {
+@media (max-width: 1335px) {
   .bar { flex-wrap: wrap; gap: 6px 8px; height: auto; padding-block: 8px; }
-  .nav { order: 1; flex-wrap: wrap; width: 100%; margin-left: -10px; }
+  .nav { order: 1; flex-wrap: wrap; width: 100%; margin-left: -8px; }
 }
 
 @media (max-width: 640px) {
@@ -375,6 +375,8 @@ dialog footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 1
   .clients :is(td, td:first-child, td:last-child) { padding: 0; border: 0; }
   .clients td[data-label] { grid-column: 1; width: auto; color: var(--muted); font-size: 15px; text-align: left; }
   .clients td[data-label]::before { content: attr(data-label) ": "; }
+  .party td.none { display: none; }
+  .party td.key[data-label] { grid-column: 2; text-align: right; }
   .clients .who { width: auto; }
   .clients .key { grid-column: 2; grid-row: 1; white-space: normal; }
   .clients .act { grid-column: 2; grid-row: 2 / span 3; align-self: end; }

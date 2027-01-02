@@ -7,7 +7,7 @@
   const view = $("#view");
 
   const list = { kind: "advance", filter: "due", bills: "open" };
-  const search = { "due-delivery": "", bills: "", stock: "", investment: "", "extra-payments": "", cheques: "", company: "", clients: "", catalog: "" };
+  const search = { "due-delivery": "", bills: "", stock: "", investment: "", "extra-payments": "", "party-ledger": "", cheques: "", company: "", clients: "", catalog: "" };
   let state = "loading"; // loading, ready or failed
   let failure = "";
   let updating = false; // a newer copy is on its way
@@ -524,7 +524,7 @@
       <button class="btn primary">Sign in</button>
     </form>`;
 
-  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", stock: "Stock", investment: "Investment", "extra-payments": "Extra Payments", cheques: "Cheques", company: "Company", clients: "Clients", catalog: "Catalog" };
+  const TITLES = { home: "Home", "due-delivery": "Due delivery", bills: "Bills", stock: "Stock", investment: "Investment", "extra-payments": "Extra Payments", "party-ledger": "Party Ledger", cheques: "Cheques", company: "Company", clients: "Clients", catalog: "Catalog" };
 
   const loadingView = () => `<div class="title-row"><div><h1>${TITLES[section()]}</h1><p>Loading from Google Sheets…</p></div></div>
     <div class="panel skeleton" aria-hidden="true">${"<i></i>".repeat(6)}</div>`;
@@ -534,11 +534,12 @@
 
   /* ---------- Rendering ---------- */
 
-  const section = () => (location.hash.match(/^#\/(due-delivery|bills|stock|investment|extra-payments|cheques|company|clients|catalog)\b/) || [])[1] || "home";
+  const section = () => (location.hash.match(/^#\/(due-delivery|bills|stock|investment|extra-payments|party-ledger|cheques|company|clients|catalog)\b/) || [])[1] || "home";
   const routeId = () => decodeURIComponent((location.hash.match(/^#\/due-delivery\/([^/]+)/) || [])[1] || "");
 
   const companyRoute = () => decodeURIComponent((location.hash.match(/^#\/investment\/([^/]+)/) || [])[1] || "");
   const payeeRoute = () => decodeURIComponent((location.hash.match(/^#\/extra-payments\/([^/]+)/) || [])[1] || "");
+  const partyRoute = () => decodeURIComponent((location.hash.match(/^#\/party-ledger\/([^/]+)/) || [])[1] || "");
   const stockRoute = () => decodeURIComponent((location.hash.match(/^#\/stock\/([^/]+)/) || [])[1] || "");
   const billRoute = () => decodeURIComponent((location.hash.match(/^#\/bills\/([^/]+)/) || [])[1] || "");
 
@@ -566,6 +567,7 @@
       : section() === "home" ? window.Home.view()
       : section() === "investment" ? window.Investment.view(companyRoute(), search.investment)
       : section() === "extra-payments" ? window.Extra.view(payeeRoute(), search["extra-payments"])
+      : section() === "party-ledger" ? window.Party.view(partyRoute(), search["party-ledger"])
       : section() === "stock" ? window.Stock.view(stockRoute(), search.stock)
       : section() === "cheques" ? window.Cheques.view(search.cheques)
       : section() === "bills" ? (invoice ? invoiceView(invoice) : billsView())
@@ -681,7 +683,7 @@
     }
     const target = event.target.closest("[data-act]");
     if (!target) return;
-    const { act, client, bill, id, amount, company, year, payee, product } = target.dataset;
+    const { act, client, bill, id, amount, company, year, payee, product, party } = target.dataset;
     const clientId = client || routeId();
     if (act === "refresh") load(true);
     else if (act === "logout") {
@@ -690,13 +692,13 @@
     }
     else if (act === "print") window.print();
     else if (act === "advance") window.Forms.advance({ clientId });
-    else window.Forms[act]({ clientId, billId: bill, id, amount, company, year, payee, product });
+    else window.Forms[act]({ clientId, billId: bill, id, amount, company, year, payee, product, party });
   });
 
   document.addEventListener("input", (event) => {
     if (event.target.id !== "search") return;
     search[section()] = event.target.value;
-    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, stock: () => window.Stock.rows(search.stock), investment: () => window.Investment.rows(search.investment), "extra-payments": () => window.Extra.rows(search["extra-payments"]), cheques: () => window.Cheques.rows(search.cheques), company: firmRows, clients: clientRows, catalog: catalogRows }[section()]();
+    $("#rows").innerHTML = { "due-delivery": listRows, bills: billRows, stock: () => window.Stock.rows(search.stock), investment: () => window.Investment.rows(search.investment), "extra-payments": () => window.Extra.rows(search["extra-payments"]), "party-ledger": () => window.Party.rows(search["party-ledger"]), cheques: () => window.Cheques.rows(search.cheques), company: firmRows, clients: clientRows, catalog: catalogRows }[section()]();
   });
 
   document.addEventListener("submit", async (event) => {

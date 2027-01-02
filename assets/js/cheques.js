@@ -5,7 +5,7 @@
   const { esc, num, money, date, plural, toast } = window.UI;
   const Store = window.Store;
 
-  const PLACES = { all: "All cheques", investment: "Company investments", delivery: "Due delivery", extra: "Extra Payments" };
+  const PLACES = { all: "All cheques", investment: "Company investments", delivery: "Due delivery", party: "Party Ledger", extra: "Extra Payments" };
   const STATUS = { waiting: ["Not passed yet", (c) => !c.passed], passed: ["Passed", (c) => c.passed], all: ["All", () => true] };
   let place = "all";
   let status = "waiting";
@@ -27,6 +27,9 @@
         const what = { Returned: "Money returned", Cashback: "Cashback from company" }[p.kind] || "Investment";
         return { name: c.name, link: window.Investment.linkTo(p.companyId), given: p.kind === "Invested", what: [`${what} for ${c.year}`, c.contract && `contract ${c.contract}`].filter(Boolean).join(", ") };
       }),
+      ...list("ledger", "party", (p) => ({
+        name: (d.parties.find((o) => o.id === p.partyId) || {}).name, link: window.Party.linkTo(p.partyId), what: "Payment from client", given: false
+      })),
       ...list("extras", "extra", (p) => ({
         name: (d.payees.find((o) => o.id === p.payeeId) || {}).name, link: window.Extra.linkTo(p.payeeId), what: p.note || "Extra payment", given: true
       }))

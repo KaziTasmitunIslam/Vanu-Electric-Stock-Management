@@ -232,6 +232,10 @@
   const payeeOf = (records) => (records.payees || [])[0]
     || ((records.extras || [])[0] && Store.data.payees.find((p) => p.id === records.extras[0].payeeId));
 
+  // The client in Party Ledger these records belong to.
+  const partyOf = (records) => (records.parties || [])[0]
+    || ((records.ledger || [])[0] && Store.data.parties.find((p) => p.id === records.ledger[0].partyId));
+
   // The client in these records who is not in the Clients section, as a record that can be saved there.
   function unsavedClient(records, ids) {
     const added = (records.clients || [])[0];
@@ -239,7 +243,7 @@
     const paid = (records.goods || []).find((g) => g.client);
     const linked = ["bills", "payments", "chalans", "settlements", "charges"].flatMap((type) => records[type] || [])[0];
     const payee = payeeOf(records);
-    const typed = paid ? { name: paid.client } : payee && payee.kind === "Client" ? payee : null;
+    const typed = paid ? { name: paid.client } : payee && payee.kind === "Client" ? payee : partyOf(records) || null;
     const known = typed ? Store.clientByName(typed.name) : linked && Store.client(linked.clientId);
     if (paid && known) paid.client = known.name;
     if (known) return known.listed === "Yes" ? null : Store.data.clients.find((c) => c.id === known.id);
@@ -901,6 +905,10 @@
       .map((p) => ({ ...p, name, phone, address }));
   }
 
+  // The same client in Party Ledger, with its changed name and details.
+  const matchingParties = (oldName, { name, phone, address }) => Store.data.parties
+    .filter((p) => Store.key(p.name) === Store.key(oldName)).map((p) => ({ ...p, name, phone, address }));
+
   // Without a clientId this adds a new client.
   function client({ clientId } = {}) {
     const old = clientId ? Store.client(clientId) : null;
@@ -931,7 +939,9 @@
         // Payments this client made directly to a company carry the name, so they get the new one.
         const goods = !old || old.name === name ? [] : Store.data.goods
           .filter((g) => g.client && Store.key(g.client) === Store.key(old.name)).map((g) => ({ ...g, client: name }));
-        return { own: { clients }, records: { clients, goods, payees: old ? matchingPayees("Client", old.name, clients[0]) : [] } };
+        return { own: { clients }, records: {
+          clients, goods, payees: old ? matchingPayees("Client", old.name, clients[0]) : [], parties: old ? matchingParties(old.name, clients[0]) : []
+        } };
       }
     });
   }
@@ -1342,6 +1352,114 @@
     });
   }
 
+  /* ---------- Party Ledger ---------- */
+
+  // A client in Party Ledger. Without an id this adds a new one.
+  function party({ id } = {}) {
+    const old = id ? window.Party.party(id) : null;
+    const recordId = id || Store.newId();
+    const HINT = "Choose a saved client or type a new one";
+    open({
+      title: old ? "Edit client" : "New client",
+      subtitle: "Party Ledger",
+      submit: "Save client",
+      body: `${field("name", "Client name", old ? old.name : "", { list: "client-list", required: true, wide: true, hint: HINT })}
+        <div class="pair wide" data-details>${field("phone", "Number", old ? old.phone : "")}${field("address", "Address", old ? old.address : "")}</div>
+        ${old && old.entries.length ? `<p class="hint wide">To delete this client, delete its bills and payments first.</p>` : ""}`,
+      onRemove: old && !old.entries.length && { type: "parties", id, go: "#/party-ledger" },
+      removeText: old && `Delete ${old.name} from Party Ledger? The client stays in Clients.`,
+      live(form) {
+        const { name } = form.elements;
+        const known = Store.clientByName(name.value);
+        $("[data-details]", form).hidden = Boolean(known);
+        $("small", name.parentElement).textContent = !known ? HINT
+          : [known.phone, known.address].filter(Boolean).join(" · ") || "No number or address saved. Add them in Clients.";
+        return "";
+      },
+      save(form) {
+        const typed = text(form, "name", "Client name");
+        const known = Store.clientByName(typed);
+        const name = known ? known.name : typed;
+        const twin = Store.data.parties.find((p) => p.id !== recordId && Store.key(p.name) === Store.key(name));
+        if (twin) throw new Problem(`${twin.name} is already in Party Ledger. Open it to add a bill or payment.`, form.elements.name);
+        const detail = (k) => (known ? known[k] || "" : text(form, k));
+        return {
+          settled: true, go: window.Party.linkTo(recordId),
+          records: { parties: [{ id: recordId, name, phone: detail("phone"), address: detail("address") }] }
+        };
+      }
+    });
+  }
+
+  // What the client has to pay before and after the entry being typed.
+  const dueFigure = (label, due) => `<div><dt>${label}</dt><dd class="${due < 0 ? "bad" : ""}">${due < 0 ? `${money(-due)} extra` : money(due)}</dd></div>`;
+  const liveDue = (before, after) => `<dl>${dueFigure("Still to pay before", before)}${dueFigure("Still to pay after", after)}</dl>`;
+
+  // A bill for products the client took. Only the bill no and its total are kept.
+  function partyBill({ id, party: partyId }) {
+    const owner = window.Party.party(partyId);
+    const old = id ? owner.entries.find((e) => e.id === id) : null;
+    const recordId = id || Store.newId();
+    const before = Store.round(owner.due - (old ? old.bill : 0));
+    open({
+      title: old ? "Edit bill" : `Add bill for ${owner.name}`,
+      subtitle: old ? owner.name : "",
+      submit: "Save bill",
+      body: `${field("date", "Date the client took the products", old ? old.date : today(), { type: "date", required: true })}
+        ${field("billNo", "Bill no", old ? old.billNo : "", { required: true })}
+        ${field("total", "Total amount of the bill", old ? old.bill : "", { number: true, required: true, wide: true, hint: WORDS })}`,
+      onRemove: old && { type: "ledger", id },
+      removeText: old && `Delete bill ${old.billNo} of ${money(old.bill)}?`,
+      live(form) {
+        showWords(form);
+        const typed = Store.key(form.elements.billNo.value);
+        const twin = typed && owner.entries.find((e) => e.id !== id && e.bill && Store.key(e.billNo) === typed);
+        return `${liveDue(before, Store.round(before + (readNumber(form.elements.total.value) || 0)))}
+          ${twin ? `<ul class="warnings"><li>Bill ${esc(twin.billNo)} is already here for this client.</li></ul>` : ""}`;
+      },
+      save(form) {
+        const day = text(form, "date", "Date");
+        const billNo = text(form, "billNo", "Bill no");
+        const bill = readTotal(form);
+        return {
+          settled: true, go: window.Party.linkTo(partyId),
+          records: { ledger: [{ ...NOT_PAID, id: recordId, partyId, date: day, billNo, bill, amount: 0, words: inWords(bill), note: "" }] }
+        };
+      }
+    });
+  }
+
+  // Money from the client, by cash, bank or both.
+  function partyPayment({ id, party: partyId }) {
+    const owner = window.Party.party(partyId);
+    const old = id ? owner.entries.find((e) => e.id === id) : null;
+    const recordId = id || Store.newId();
+    const before = Store.round(owner.due + (old ? Store.counted(old).amount : 0));
+    open({
+      title: old ? "Edit payment" : `Add payment from ${owner.name}`,
+      subtitle: old ? owner.name : "",
+      submit: "Save payment",
+      body: `${field("date", "Date", old ? old.date : today(), { type: "date", required: true, wide: true })}
+        ${amountField(old ? old.amount : "")}
+        ${paidBy(old || undefined)}
+        ${field("note", "Note", old ? old.note : "", { wide: true })}`,
+      onRemove: old && { type: "ledger", id },
+      removeText: old && `Delete the payment of ${money(old.amount)} on ${date(old.date)}?`,
+      live(form) {
+        showWords(form);
+        const split = liveSplit(form);
+        const f = form.elements;
+        const waits = f.byBank.checked && f.chequeNo.value.trim() && f.chequePassed.value !== "Yes";
+        const now = !waits ? readNumber(f.total.value) || 0 : both(form) ? readNumber(f.cash.value) || 0 : 0;
+        return split + liveDue(before, Store.round(before - now));
+      },
+      save: (form) => ({
+        settled: true, go: window.Party.linkTo(partyId),
+        records: { ledger: [{ id: recordId, partyId, date: text(form, "date", "Date"), billNo: "", bill: 0, ...readSplit(form), note: text(form, "note") }] }
+      })
+    });
+  }
+
   /* ---------- Stock ---------- */
 
   // One line of a stock entry: how many, and on which chalan.
@@ -1491,5 +1609,5 @@
     });
   }
 
-  window.Forms = { stock, payee, extra, company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
+  window.Forms = { party, partyBill, partyPayment, stock, payee, extra, company, closeCompany, reopenCompany, investment, moneyBack, goods, advance, payment, chalan, bill, openBill, settle, undoSettle, charge, client, product, firm };
 })();

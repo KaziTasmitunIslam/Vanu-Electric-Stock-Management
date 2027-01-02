@@ -64,6 +64,7 @@ password and no client data in it. Never write the password in any of these file
 | Products come in or are sold | **Stock**, then **Add entry** beside the product. Enter how many were added or sold and the chalan no |
 | A cheque passes | **Cheques**, then **Mark as passed** beside the cheque. The same button is beside the payment itself |
 | You pay someone for anything else | **Extra Payments**, then **New name**. Inside the name, press **Add payment** for each payment |
+| A client takes products on a bill and pays later | **Party Ledger**, then **New client**. Inside the client, press **Add bill** each time they take products and **Add payment** each time they pay |
 | Something was typed wrong | Open the client and press **Edit** on that line |
 
 An open advance is counted in money. A bill has no rates or totals, so it is counted in pieces, cartons and sets.
@@ -105,7 +106,7 @@ is what the next year starts with. An older year shows what was left when it end
 Due delivery: a chalan there does not change the stock by itself. It is saved in the **Stock** tab.
 
 **Cheques** lists every payment by bank that has a cheque no: advances and cashback in Due delivery, investments and money back,
-and Extra Payments. The forms ask whether the cheque has passed, and it can be changed at any time, also in a completed deal or a
+payments in Party Ledger, and Extra Payments. The forms ask whether the cheque has passed, and it can be changed at any time, also in a completed deal or a
 closed contract. Cheques saved before this was added count as not passed until you mark them. A cheque is counted in the totals
 only after it has passed. Until then a client's advance does not include it, and their deal cannot be completed. Deals that are
 already complete keep their totals. The sheet keeps the status in the **Cheque Passed** column of each payment tab, and the
@@ -115,6 +116,11 @@ amount columns there always show the full payment.
 saved client or any other person. The number and address are optional. For a saved company or client they come from **Company** or
 **Clients** and are changed there. These payments never change Due delivery, Bills or Investment. They are saved in the
 **Extra Payment Names** and **Extra Payments** tabs.
+
+**Party Ledger** keeps what each client took, what they paid and what they still have to pay. A bill has only its date, bill no and
+total amount. A payment can be by cash, bank or both. The list runs by date and shows what was still to pay after each entry. A
+client who paid more than the bills shows as **Paid extra**. This ledger is separate from Due delivery, Bills and the sales on
+Home, so do not enter the same bill in both. It is saved in the **Party Ledger Clients** and **Party Ledger** tabs.
 
 **Company** keeps the companies you invest in, with owner, number, address and a note, in the **Companies** tab. A change
 there also changes the company in Investment and Extra Payments. **Clients** keeps each client with an optional contact name, number and
@@ -156,6 +162,7 @@ A client you choose not to save still has an account in Due delivery.
 | `assets/js/investment.js` | The Investment section |
 | `assets/js/stock.js` | The Stock section |
 | `assets/js/extra.js` | The Extra Payments section |
+| `assets/js/party.js` | The Party Ledger section |
 | `assets/js/cheques.js` | The Cheques section |
 | `assets/js/saving.js` | The saving list in the corner |
 | `assets/js/banks.js` | The list of banks |

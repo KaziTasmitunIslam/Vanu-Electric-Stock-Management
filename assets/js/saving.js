@@ -24,6 +24,8 @@
     goods: (r) => (r.client ? `Payment by ${r.client} on bill ${r.billNo}` : `Products on bill ${r.billNo}`),
     extras: (r) => `Extra payment of ${money(r.amount)}, ${date(r.date)}`,
     payees: (r) => `Extra payments to ${r.name}`,
+    ledger: (r) => (r.bill ? `Bill ${r.billNo} of ${money(r.bill)}` : `Payment of ${money(r.amount)}, ${date(r.date)}`),
+    parties: (r) => `Party Ledger of ${r.name}`,
     investments: (r) => `${{ Returned: "Money returned", Cashback: "Cashback" }[r.kind] || "Investment"} of ${money(r.amount)}, ${date(r.date)}`,
     firms: (r) => `Company ${r.name}`,
     companies: (r) => [r.name, r.year, r.contract].filter(Boolean).join(", "),
@@ -37,7 +39,8 @@
     const record = records[type][0];
     const owner = record.clientId ? find([...(records.clients || []), ...Store.data.clients], record.clientId)
       : record.companyId ? find(Store.data.companies, record.companyId)
-      : record.payeeId ? find(Store.data.payees, record.payeeId) : null;
+      : record.payeeId ? find(Store.data.payees, record.payeeId)
+      : record.partyId ? find(Store.data.parties, record.partyId) : null;
     return [NAMES[type](record), owner && owner.name, owner && owner.contract].filter(Boolean).join(" · ");
   }
   const describeRemoval = (type, id) => `${type === "settlements" ? "Undo" : "Delete"}: ${describe({ [type]: [find(Store.data[type], id)] })}`;

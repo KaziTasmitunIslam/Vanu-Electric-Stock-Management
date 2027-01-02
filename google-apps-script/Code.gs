@@ -7,7 +7,7 @@
  * @OnlyCurrentDoc
  */
 
-var VERSION = 23; // the website checks this to know what the script can store
+var VERSION = 24; // the website checks this to know what the script can store
 var SESSION_DAYS = 7;
 var MIN_PASSWORD = 10;
 var MAX_TRIES = 10; // wrong passwords in a row before signing in is paused
@@ -149,6 +149,24 @@ var TABLES = {
     autoCreate: true,
     added: { chequePassed: '' }
   },
+  // The website's Party Ledger section: the clients in it.
+  parties: {
+    sheet: 'Party Ledger Clients',
+    cols: { id: 'Party ID', name: 'Client', phone: 'Number', address: 'Address' },
+    nums: [],
+    autoCreate: true
+  },
+  // What they took and paid. A row has either a Bill No and Bill Amount, or a Paid Amount.
+  ledger: {
+    sheet: 'Party Ledger',
+    cols: {
+      id: 'Entry ID', name: 'Client', date: 'Date', billNo: 'Bill No', bill: 'Bill Amount', amount: 'Paid Amount', words: 'In Words',
+      cash: 'Cash', bank: 'Bank Amount', bankName: 'Bank Name', accountNo: 'Account No', chequeNo: 'Cheque No',
+      chequePassed: 'Cheque Passed', note: 'Note', partyId: 'Party ID'
+    },
+    nums: ['bill', 'amount', 'cash', 'bank'],
+    autoCreate: true
+  },
   // The Stock section: one entry per product and day, with one row for each chalan that added or sold some.
   // "Stock Before" and "In Stock" are on the first row of an entry and are kept right by refreshStock_().
   // "Before Type" is Start for a first count, Edited when it was changed by hand, else Auto.
@@ -169,7 +187,7 @@ var TABLES = {
 var WAYS = ['Cashback', 'In bill', 'New advance', 'None'];
 
 // The tables whose payments can have a cheque. "Cheque Passed" is Yes or No, and empty without a cheque.
-var CHEQUES = ['payments', 'settlements', 'investments', 'extras'];
+var CHEQUES = ['payments', 'settlements', 'investments', 'extras', 'ledger'];
 
 // "Open advance" bills are written later for chalans that were already delivered.
 // Their chalans carry the Bill ID, and the bill amount is the total of those chalans.
@@ -489,6 +507,8 @@ function readAll_() {
     goods: grouped_('goods', ['companyId', 'date', 'billNo', 'amount', 'words', 'client']),
     payees: rows_('payees'),
     extras: rows_('extras'),
+    parties: rows_('parties'),
+    ledger: rows_('ledger'),
     stock: stock_()
   };
 }
@@ -543,6 +563,13 @@ function save_(records) {
   var payeeById = index_(now.payees.concat(payees));
   extras.forEach(function (p) {
     if (!payeeById[p.payeeId]) throw fail_('That name no longer exists. Refresh the page.');
+  });
+
+  var parties = (records.parties || []).map(cleanParty_);
+  var ledger = (records.ledger || []).map(cleanLedger_);
+  var partyById = index_(now.parties.concat(parties));
+  ledger.forEach(function (e) {
+    if (!partyById[e.partyId]) throw fail_('That client is no longer in Party Ledger. Refresh the page.');
   });
 
   var stock = (records.stock || []).map(cleanStock_);
@@ -641,6 +668,14 @@ function save_(records) {
     relabel_('extras', 'payeeId', p.id, 'name', p.name);
   });
   extras.forEach(function (p) { put_('extras', p.id, [merge_(p, { name: payeeById[p.payeeId].name })]); });
+  parties.forEach(function (p) {
+    put_('parties', p.id, [p]);
+    relabel_('ledger', 'partyId', p.id, 'name', p.name);
+  });
+  ledger.forEach(function (e) {
+    // The amounts that do not belong to this kind of row stay empty in the sheet.
+    put_('ledger', e.id, [merge_(e, { name: partyById[e.partyId].name }, e.bill ? { amount: '', cash: '', bank: '' } : { bill: '' })]);
+  });
   refreshTotals_();
 
   SpreadsheetApp.flush();
@@ -693,6 +728,9 @@ function remove_(type, id) {
   }
   if (type === 'payees' && now.extras.some(function (p) { return p.payeeId === id; })) {
     throw fail_('This name still has payments. Delete those first.');
+  }
+  if (type === 'parties' && now.ledger.some(function (e) { return e.partyId === id; })) {
+    throw fail_('This client still has bills or payments. Delete those first.');
   }
   if (type === 'catalog' && now.stock.some(function (s) { return s.productId === id; })) {
     throw fail_('This product still has stock entries. Delete those first, in Stock.');
@@ -945,6 +983,24 @@ function cleanExtra_(p) {
     amount: round_(cash + bank), words: text_(p.words), cash: cash, bank: bank,
     bankName: bank ? text_(p.bankName, 'Bank name', true) : '',
     accountNo: bank ? text_(p.accountNo) : '', chequeNo: bank ? text_(p.chequeNo) : '', chequePassed: bank ? passed_(p) : '', note: text_(p.note)
+  };
+}
+
+function cleanParty_(p) {
+  return { id: id_(p.id), name: text_(p.name, 'Client name', true), phone: text_(p.phone), address: text_(p.address) };
+}
+
+/** A bill the client took, or a payment from the client. */
+function cleanLedger_(e) {
+  var bill = number_(e.bill, 'Bill amount');
+  var cash = bill ? 0 : number_(e.cash, 'Cash');
+  var bank = bill ? 0 : number_(e.bank, 'Bank amount');
+  if (bill + cash + bank <= 0) throw fail_('Enter the amount.');
+  return {
+    id: id_(e.id), partyId: id_(e.partyId), date: date_(e.date), billNo: bill ? text_(e.billNo, 'Bill no', true) : '',
+    bill: bill, amount: round_(cash + bank), words: text_(e.words), cash: cash, bank: bank,
+    bankName: bank ? text_(e.bankName, 'Bank name', true) : '',
+    accountNo: bank ? text_(e.accountNo) : '', chequeNo: bank ? text_(e.chequeNo) : '', chequePassed: bank ? passed_(e) : '', note: text_(e.note)
   };
 }
 

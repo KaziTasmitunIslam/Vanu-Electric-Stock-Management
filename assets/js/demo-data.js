@@ -58,6 +58,18 @@ window.VANU_DEMO = function () {
       { id: "demo-x2", payeeId: "demo-n1", date: "2026-12-08", amount: 2000, cash: 2000, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
       { id: "demo-x3", payeeId: "demo-n2", date: "2026-12-15", amount: 12000, cash: 2000, bank: 10000, bankName: "City Bank", accountNo: "", chequeNo: "0000321", chequePassed: "No", note: "" }
     ],
+    parties: [
+      { id: "demo-l1", name: "Karim Hardware", phone: "01700-000003", address: "" },
+      { id: "demo-l2", name: "Shapla Enterprise", phone: "01700-000004", address: "Sample address 4" }
+    ],
+    ledger: [
+      { id: "demo-y1", partyId: "demo-l1", date: "2026-12-03", billNo: "2201", bill: 45000, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-y2", partyId: "demo-l1", date: "2026-12-10", billNo: "", bill: 0, amount: 20000, cash: 20000, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-y3", partyId: "demo-l1", date: "2026-12-18", billNo: "2214", bill: 32500, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-y4", partyId: "demo-l1", date: "2026-12-27", billNo: "", bill: 0, amount: 30000, cash: 5000, bank: 25000, bankName: "City Bank", accountNo: "", chequeNo: "0000777", chequePassed: "No", note: "" },
+      { id: "demo-y5", partyId: "demo-l2", date: "2026-12-14", billNo: "2209", bill: 18000, amount: 0, cash: 0, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" },
+      { id: "demo-y6", partyId: "demo-l2", date: "2026-12-20", billNo: "", bill: 0, amount: 18000, cash: 18000, bank: 0, bankName: "", accountNo: "", chequeNo: "", note: "" }
+    ],
     charges: [
       { id: "demo-e1", clientId: "demo-c3", billId: "demo-b3", name: "Delivery charge", amount: 1200, paid: "No" },
       { id: "demo-e2", clientId: "demo-c4", billId: "demo-b2", name: "Delivery charge", amount: 800, paid: "Yes" }
